@@ -8,18 +8,15 @@
  * - Random source is injectable for deterministic testing.
  * - Selection is uniform among eligible members.
  * - Protected members are excluded from the pool.
- * - Members shielded by active card effects are excluded.
  * - If no eligible member exists, returns a clear failure — never fabricates.
  * - This module does NOT eliminate the selected member. The organiser must confirm.
  * - Selection result is separate from animation concerns.
  */
 
-import { CardType, EffectStatus, MemberStatus } from '../engine/types'
+import { MemberStatus } from '../engine/types'
 import type {
-  ActiveEffect,
   GameState,
   Member,
-  MemberId,
   Team,
   TeamId,
 } from '../engine/types'
@@ -51,76 +48,13 @@ export type WheelRandomSource = () => number
  * Excludes:
  * - Already eliminated members
  * - Protected members (MemberStatus.Protected)
- * - Members protected by active ProtectOne effects for the current turn
  */
-export function getEligibleMembersForWheel(
-  team: Team,
-  activeEffects: ActiveEffect[],
-  _currentTurnNumber?: number,
-): Member[] {
-  // Collect member IDs protected by active ProtectOne effects
-  const protectedByCardIds = new Set<string>()
-  for (const effect of activeEffects) {
-    if (
-      effect.cardType === CardType.ProtectOne &&
-      effect.sourceTeamId === team.id &&
-      (effect.status === EffectStatus.InProgress || effect.status === EffectStatus.Pending)
-    ) {
-      const data = effect.data as { kind: string; protectedMemberId?: MemberId }
-      if (data.kind === 'protect_one' && data.protectedMemberId) {
-        protectedByCardIds.add(data.protectedMemberId)
-      }
-    }
-  }
-
+export function getEligibleMembersForWheel(team: Team): Member[] {
   return team.members.filter((member) => {
-    // Must not be eliminated
     if (member.status === MemberStatus.Eliminated) return false
-    // Must not be protected
     if (member.status === MemberStatus.Protected) return false
-    // Must not be protected by a card effect
-    if (protectedByCardIds.has(member.id)) return false
     return true
   })
-}
-
-/**
- * Checks if the team is shielded (Shield card active) for the current turn.
- */
-export function isTeamShieldedThisTurn(
-  state: GameState,
-  teamId: TeamId,
-): boolean {
-  const turnNumber = state.currentTurn?.turnNumber
-  if (turnNumber === undefined) return false
-
-  return state.activeEffects.some(
-    (e) =>
-      e.cardType === CardType.Shield &&
-      e.sourceTeamId === teamId &&
-      e.createdAtTurn === turnNumber &&
-      (e.status === EffectStatus.InProgress || e.status === EffectStatus.Pending),
-  )
-}
-
-/**
- * Checks if the Sacrifice card is active for the team on this turn,
- * meaning the team chooses which member is eliminated instead of the wheel.
- */
-export function isSacrificeActive(
-  state: GameState,
-  teamId: TeamId,
-): boolean {
-  const turnNumber = state.currentTurn?.turnNumber
-  if (turnNumber === undefined) return false
-
-  return state.activeEffects.some(
-    (e) =>
-      e.cardType === CardType.Sacrifice &&
-      e.sourceTeamId === teamId &&
-      e.createdAtTurn === turnNumber &&
-      (e.status === EffectStatus.InProgress || e.status === EffectStatus.Pending),
-  )
 }
 
 // ─── Spin the Wheel ─────────────────────────────────────────────────────────
@@ -147,29 +81,7 @@ export function spinWheel(
     }
   }
 
-  // Check Shield — no elimination when shielded
-  if (isTeamShieldedThisTurn(state, teamId)) {
-    return {
-      success: false,
-      error: `Team "${team.name}" is protected by Shield this turn. No elimination occurs.`,
-      teamId,
-    }
-  }
-
-  // Check Sacrifice — the team chooses, not the wheel
-  if (isSacrificeActive(state, teamId)) {
-    return {
-      success: false,
-      error: `Sacrifice card is active for team "${team.name}". The team chooses which member is eliminated instead of the wheel.`,
-      teamId,
-    }
-  }
-
-  const eligible = getEligibleMembersForWheel(
-    team,
-    state.activeEffects,
-    state.currentTurn?.turnNumber,
-  )
+  const eligible = getEligibleMembersForWheel(team)
 
   if (eligible.length === 0) {
     return {
@@ -243,4 +155,3 @@ export function clearPendingWheelResult(
     // Ignore errors
   }
 }
-

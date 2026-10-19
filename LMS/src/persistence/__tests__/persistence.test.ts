@@ -173,8 +173,7 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         activeTeamId: state.teams[0]!.id,
         phase: TurnPhase.QuestionActive,
         currentQuestionId: createQuestionId('q-timer'),
-        cardPlayedThisTurn: null,
-        cardUsedThisTurn: false,
+        questionRevealed: true,
         timer: {
           status: TimerStatus.Running,
           totalDurationMs: 60_000,
@@ -185,7 +184,6 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         },
         submittedAnswer: null,
         answerJudgment: null,
-        constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
       }
 
       // Restore session at wall-clock time 960,000ms (40s before deadline)
@@ -208,8 +206,7 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         activeTeamId: state.teams[0]!.id,
         phase: TurnPhase.QuestionActive,
         currentQuestionId: createQuestionId('q-timer-exp'),
-        cardPlayedThisTurn: null,
-        cardUsedThisTurn: false,
+        questionRevealed: true,
         timer: {
           status: TimerStatus.Running,
           totalDurationMs: 60_000,
@@ -220,7 +217,6 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         },
         submittedAnswer: null,
         answerJudgment: null,
-        constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
       }
 
       // Restore session at wall-clock time 1,010,000ms (10 seconds AFTER deadline)
@@ -253,8 +249,7 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         activeTeamId: state.teams[0]!.id,
         phase: TurnPhase.QuestionActive,
         currentQuestionId: createQuestionId('q-paused'),
-        cardPlayedThisTurn: null,
-        cardUsedThisTurn: false,
+        questionRevealed: true,
         timer: {
           status: TimerStatus.Paused,
           totalDurationMs: 60_000,
@@ -265,7 +260,6 @@ describe('Last Man Standing 4.0 — Phase 3: Persistence and Recovery', () => {
         },
         submittedAnswer: null,
         answerJudgment: null,
-        constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
       }
 
       const { state: restored, timerWasExpiredOnReload } = recalculateTimerOnRestoration(

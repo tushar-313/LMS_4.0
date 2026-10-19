@@ -73,9 +73,23 @@ export class GameSessionManager {
   private currentState: GameState | null = null
   private currentRevision = 0
   private dbName: string
+  private operationQueue: Promise<unknown> = Promise.resolve()
 
   constructor(dbName?: string) {
     this.dbName = dbName ?? 'lms_control_system_db'
+  }
+
+  /**
+   * Enqueues an asynchronous mutation operation so that all mutations execute
+   * sequentially in strict FIFO order. This eliminates revision conflicts and
+   * stale-state reads during rapid or concurrent action dispatches.
+   */
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = () => operation()
+    const nextPromise = this.operationQueue.then(run, run)
+    // Keep the queue running even if the operation errors/rejects
+    this.operationQueue = nextPromise.catch(() => {})
+    return nextPromise
   }
 
   /**
@@ -103,31 +117,33 @@ export class GameSessionManager {
    * Resumes the saved game from IndexedDB, recalculating any active timer against nowMs.
    */
   async resumeGame(nowMs: number = Date.now()): Promise<ResumeGameResult> {
-    const loadRes = await loadActiveGame(this.dbName)
-    if (!loadRes.success) {
-      return {
-        success: false,
-        error: loadRes.error,
-        notFound: loadRes.notFound,
-        corrupted: loadRes.corrupted,
+    return this.enqueue(async () => {
+      const loadRes = await loadActiveGame(this.dbName)
+      if (!loadRes.success) {
+        return {
+          success: false,
+          error: loadRes.error,
+          notFound: loadRes.notFound,
+          corrupted: loadRes.corrupted,
+        }
       }
-    }
 
-    // Recalculate timer against current wall-clock deadline
-    const { state: restoredState, timerWasExpiredOnReload } = recalculateTimerOnRestoration(
-      loadRes.state,
-      nowMs,
-    )
+      // Recalculate timer against current wall-clock deadline
+      const { state: restoredState, timerWasExpiredOnReload } = recalculateTimerOnRestoration(
+        loadRes.state,
+        nowMs,
+      )
 
-    this.currentState = restoredState
-    this.currentRevision = loadRes.record.revision
+      this.currentState = restoredState
+      this.currentRevision = loadRes.record.revision
 
-    return {
-      success: true,
-      state: restoredState,
-      revision: this.currentRevision,
-      timerWasExpiredOnReload,
-    }
+      return {
+        success: true,
+        state: restoredState,
+        revision: this.currentRevision,
+        timerWasExpiredOnReload,
+      }
+    })
   }
 
   /**
@@ -138,39 +154,41 @@ export class GameSessionManager {
     initialState: GameState,
     options?: { force?: boolean; timestamp?: Timestamp },
   ): Promise<StartNewGameResult> {
-    const summary = await this.detectSavedGame()
+    return this.enqueue(async () => {
+      const summary = await this.detectSavedGame()
 
-    if (summary.exists && !options?.force) {
-      return {
-        success: false,
-        error:
-          'An existing saved game was detected. To prevent accidental data loss, starting a new game requires explicit organiser confirmation.',
-        requiresConfirmation: true,
+      if (summary.exists && !options?.force) {
+        return {
+          success: false,
+          error:
+            'An existing saved game was detected. To prevent accidental data loss, starting a new game requires explicit organiser confirmation.',
+          requiresConfirmation: true,
+        }
       }
-    }
 
-    const saveRes = await saveGameState(
-      initialState,
-      undefined,
-      options?.timestamp ?? now(),
-      this.dbName,
-    )
+      const saveRes = await saveGameState(
+        initialState,
+        undefined,
+        options?.timestamp ?? now(),
+        this.dbName,
+      )
 
-    if (!saveRes.success) {
-      return {
-        success: false,
-        error: `Failed to initialize and persist new game: ${saveRes.error}`,
+      if (!saveRes.success) {
+        return {
+          success: false,
+          error: `Failed to initialize and persist new game: ${saveRes.error}`,
+        }
       }
-    }
 
-    this.currentState = saveRes.state
-    this.currentRevision = saveRes.record.revision
+      this.currentState = saveRes.state
+      this.currentRevision = saveRes.record.revision
 
-    return {
-      success: true,
-      state: this.currentState,
-      revision: this.currentRevision,
-    }
+      return {
+        success: true,
+        state: this.currentState,
+        revision: this.currentRevision,
+      }
+    })
   }
 
   /**
@@ -186,57 +204,59 @@ export class GameSessionManager {
     timestamp: Timestamp = now(),
     nowMs: number = Date.parse(timestamp) || Date.now(),
   ): Promise<SessionExecutionResult> {
-    if (!this.currentState) {
-      return {
-        success: false,
-        state: {} as GameState,
-        error: 'No game is currently active in the session. Start or resume a game first.',
+    return this.enqueue(async () => {
+      if (!this.currentState) {
+        return {
+          success: false,
+          state: {} as GameState,
+          error: 'No game is currently active in the session. Start or resume a game first.',
+        }
       }
-    }
 
-    const previousState = this.currentState
-    const expectedRevision = this.currentRevision
+      const previousState = this.currentState
+      const expectedRevision = this.currentRevision
 
-    // Step 1: Run pure game engine
-    const engineResult: EngineResult = applyAction(previousState, action, nowMs)
-    if (!engineResult.success) {
-      return {
-        success: false,
-        state: previousState,
-        error: engineResult.errors.join('; '),
-        engineErrors: engineResult.errors,
+      // Step 1: Run pure game engine against latest committed state
+      const engineResult: EngineResult = applyAction(previousState, action, nowMs)
+      if (!engineResult.success) {
+        return {
+          success: false,
+          state: previousState,
+          error: engineResult.errors.join('; '),
+          engineErrors: engineResult.errors,
+        }
       }
-    }
 
-    // Step 2: Persist resulting state to IndexedDB with concurrency revision check
-    const saveRes = await saveGameState(
-      engineResult.state,
-      expectedRevision,
-      timestamp,
-      this.dbName,
-    )
+      // Step 2: Persist resulting state to IndexedDB with concurrency revision check
+      const saveRes = await saveGameState(
+        engineResult.state,
+        expectedRevision,
+        timestamp,
+        this.dbName,
+      )
 
-    if (!saveRes.success) {
-      // Step 3 (Failure): Rollback in-memory state to last known saved state
-      this.currentState = previousState
-      return {
-        success: false,
-        state: previousState,
-        error: `Action was rejected because saving to persistent storage failed: ${saveRes.error}`,
+      if (!saveRes.success) {
+        // Step 3 (Failure): Rollback in-memory state to last known saved state
+        this.currentState = previousState
+        return {
+          success: false,
+          state: previousState,
+          error: `Action was rejected because saving to persistent storage failed: ${saveRes.error}`,
+        }
       }
-    }
 
-    // Step 4 (Success): Commit in-memory state
-    this.currentState = saveRes.state
-    this.currentRevision = saveRes.record.revision
+      // Step 4 (Success): Commit in-memory state
+      this.currentState = saveRes.state
+      this.currentRevision = saveRes.record.revision
 
-    return {
-      success: true,
-      state: this.currentState,
-      events: engineResult.events,
-      revision: this.currentRevision,
-      warnings: engineResult.warnings,
-    }
+      return {
+        success: true,
+        state: this.currentState,
+        events: engineResult.events,
+        revision: this.currentRevision,
+        warnings: engineResult.warnings,
+      }
+    })
   }
 
   /**
@@ -263,45 +283,49 @@ export class GameSessionManager {
     backupJson: string,
     options?: { force?: boolean; nowMs?: number },
   ): Promise<StartNewGameResult> {
-    const importRes = await importGameBackup(backupJson)
-    if (!importRes.success) {
-      return {
-        success: false,
-        error: `Import failed validation: ${importRes.errors.join('; ')}`,
+    return this.enqueue(async () => {
+      const importRes = await importGameBackup(backupJson)
+      if (!importRes.success) {
+        return {
+          success: false,
+          error: `Import failed validation: ${importRes.errors.join('; ')}`,
+        }
       }
-    }
 
-    // Recalculate timer if needed
-    const { state: restoredState } = recalculateTimerOnRestoration(
-      importRes.state,
-      options?.nowMs ?? Date.now(),
-    )
+      // Recalculate timer if needed
+      const { state: restoredState } = recalculateTimerOnRestoration(
+        importRes.state,
+        options?.nowMs ?? Date.now(),
+      )
 
-    // Save imported state
-    const saveRes = await saveGameState(restoredState, undefined, now(), this.dbName)
-    if (!saveRes.success) {
-      return {
-        success: false,
-        error: `Failed to save imported backup: ${saveRes.error}`,
+      // Save imported state
+      const saveRes = await saveGameState(restoredState, undefined, now(), this.dbName)
+      if (!saveRes.success) {
+        return {
+          success: false,
+          error: `Failed to save imported backup: ${saveRes.error}`,
+        }
       }
-    }
 
-    this.currentState = saveRes.state
-    this.currentRevision = saveRes.record.revision
+      this.currentState = saveRes.state
+      this.currentRevision = saveRes.record.revision
 
-    return {
-      success: true,
-      state: this.currentState,
-      revision: this.currentRevision,
-    }
+      return {
+        success: true,
+        state: this.currentState,
+        revision: this.currentRevision,
+      }
+    })
   }
 
   /**
    * Clears storage and resets in-memory session (for testing).
    */
   async resetSession(): Promise<void> {
-    await clearIndexedDB(this.dbName)
-    this.currentState = null
-    this.currentRevision = 0
+    return this.enqueue(async () => {
+      await clearIndexedDB(this.dbName)
+      this.currentState = null
+      this.currentRevision = 0
+    })
   }
 }

@@ -13,6 +13,7 @@ import {
   TurnPhase,
   TimerStatus,
   createQuestionId,
+  DEFAULT_TIMER_DURATION_MS,
   type ExpireTimerAction,
   type PauseTimerAction,
   type ResumeTimerAction,
@@ -373,8 +374,8 @@ describe('Last Man Standing 4.0 — Phase 1 Final Verification', () => {
       const finalTurn = res.state.currentTurn!
       expect(finalTurn.phase).toBe(TurnPhase.TurnComplete)
       expect(finalTurn.timer.status).toBe(TimerStatus.Inactive)
-      expect(finalTurn.timer.totalDurationMs).toBe(60_000)
-      expect(finalTurn.timer.baseDurationMs).toBe(60_000)
+      expect(finalTurn.timer.totalDurationMs).toBe(DEFAULT_TIMER_DURATION_MS)
+      expect(finalTurn.timer.baseDurationMs).toBe(DEFAULT_TIMER_DURATION_MS)
       expect(finalTurn.timer.deadlineMs).toBeNull()
 
       // Event history has exactly TurnStarted, QuestionAssigned, TimerStarted, TurnCompleted

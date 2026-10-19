@@ -1,23 +1,17 @@
 /**
  * Turn Manager
  *
- * Implements team turn rotation, phase progression, and turn lifecycle management.
- *
- * OFFICIAL RULEBOOK SPECIFICATION:
- * - "One non-stop quiz round. The host asks each team a question in turn."
- * - Play continues until 5 teams remain.
+ * Implements the turn rotation, phase progression, and question lifecycle.
  *
  * DESIGN PRINCIPLES:
- * - Deterministic Turn Order: Follows turnOrder sequentially.
- * - Automatic Skipping: Eliminated or non-eligible teams are automatically skipped.
- * - Circular Rotation: Wraps around from the last team back to the first team.
- * - Strict Phase Machine: Enforces valid TurnPhase transitions.
- * - React Independent: Pure business logic without side effects.
+ * - Deterministic, circular turn rotation across all active, non-eliminated teams.
+ * - Teams whose members are all eliminated are NEVER given a turn.
+ * - State immutability: returns new state objects without mutating the incoming state.
+ * - Granular phase transitions prevent invalid state leaps.
+ * - Comprehensive event generation for the audit log.
  */
 
 import {
-  CardType,
-  EffectStatus,
   GameEventType,
   GamePhase,
   TeamStatus,
@@ -36,6 +30,8 @@ import { createEventId, now } from './id-factory'
 import { createTimerState, stopTimer } from './timer-engine'
 import { isTeamAlive } from './elimination'
 
+// ─── Turn Order & Eligibility ───────────────────────────────────────────────
+
 export interface NextTeamSelection {
   readonly teamId: TeamId
   readonly teamIndex: number
@@ -48,19 +44,19 @@ export interface NextTeamSelection {
 export const VALID_TURN_TRANSITIONS: Record<TurnPhase, readonly TurnPhase[]> = {
   [TurnPhase.PreQuestion]: [
     TurnPhase.QuestionActive,
-    TurnPhase.TurnComplete, // skipped by host override
+    TurnPhase.TurnComplete,
   ],
   [TurnPhase.QuestionActive]: [
     TurnPhase.AwaitingJudgment,
     TurnPhase.TimerExpired,
-    TurnPhase.AnswerCorrect, // instant judgment
-    TurnPhase.AnswerWrong, // instant wrong answer
-    TurnPhase.TurnComplete, // host skip
+    TurnPhase.AnswerCorrect,
+    TurnPhase.AnswerWrong,
+    TurnPhase.TurnComplete,
   ],
   [TurnPhase.AwaitingJudgment]: [
     TurnPhase.AnswerCorrect,
     TurnPhase.AnswerWrong,
-    TurnPhase.QuestionActive, // resume questioning if needed
+    TurnPhase.QuestionActive,
     TurnPhase.TurnComplete,
   ],
   [TurnPhase.TimerExpired]: [
@@ -71,12 +67,12 @@ export const VALID_TURN_TRANSITIONS: Record<TurnPhase, readonly TurnPhase[]> = {
   ],
   [TurnPhase.AnswerCorrect]: [
     TurnPhase.TurnComplete,
-    TurnPhase.QuestionActive, // e.g. for DoubleShot or bonus question if supported
+    TurnPhase.QuestionActive,
   ],
   [TurnPhase.AnswerWrong]: [
     TurnPhase.EliminationPending,
-    TurnPhase.TurnComplete, // if shielded or no member eliminated
-    TurnPhase.QuestionActive, // second chance question
+    TurnPhase.TurnComplete,
+    TurnPhase.QuestionActive,
   ],
   [TurnPhase.EliminationPending]: [
     TurnPhase.TurnComplete,
@@ -95,11 +91,12 @@ export function isValidPhaseTransition(
     return true
   }
   const allowed = VALID_TURN_TRANSITIONS[currentPhase]
-  return allowed.includes(targetPhase)
+  return allowed ? allowed.includes(targetPhase) : false
 }
 
 /**
- * Gets all teams that are eligible to take a turn (Active and alive).
+ * Gets all teams that are eligible to take a turn in Round 1.
+ * Must be Active, Alive (at least 1 non-eliminated member), and not Qualified.
  */
 export function getTurnEligibleTeams(state: GameState): Team[] {
   return state.teams.filter(
@@ -190,22 +187,19 @@ export function startTurn(
   }
 
   const turnNumber = (state.currentTurn?.turnNumber ?? 0) + 1
+  const timerDurationMs = state.defaultTimerDurationMs
 
   const newTurn: TurnState = {
     turnNumber,
     activeTeamId: targetTeamId,
     phase: TurnPhase.PreQuestion,
     currentQuestionId: null,
-    cardPlayedThisTurn: null,
-    cardUsedThisTurn: false,
-    timer: createTimerState(state.defaultTimerDurationMs),
+    secondQuestionId: null,
+    questionRevealed: false,
+    timer: createTimerState(timerDurationMs),
     submittedAnswer: null,
     answerJudgment: null,
-    constraints: {
-      answerAlone: false,
-      soloMemberId: null,
-      timerOverrideMs: null,
-    },
+    turnQuestionResults: [],
   }
 
   const activeTeam = state.teams.find((t) => t.id === targetTeamId)
@@ -228,57 +222,12 @@ export function startTurn(
   // Advance index for the subsequent turn (next in sequence)
   const nextOrderIndex = (targetIndex + 1) % state.turnOrder.length
 
-  // Check active Iron Wall effects: decrement duration when turn returns to the team that cast it
   const events: GameEvent[] = [turnStartedEvent]
-  const updatedActiveEffects = state.activeEffects.map((eff) => {
-    if (
-      eff.cardType === CardType.IronWall &&
-      eff.status === EffectStatus.InProgress &&
-      eff.sourceTeamId === targetTeamId &&
-      turnNumber > eff.createdAtTurn
-    ) {
-      const currentRounds = (eff.data as { roundsRemaining?: number }).roundsRemaining ?? 1
-      const newRounds = currentRounds - 1
-      if (newRounds <= 0) {
-        const expireEvent: GameEvent = {
-          id: createEventId(),
-          timestamp,
-          turnNumber,
-          type: GameEventType.CardEffectResolved,
-          payload: {
-            cardType: CardType.IronWall,
-            teamId: targetTeamId,
-            teamName,
-            status: 'expired',
-          },
-          description: `Iron Wall immunity for "${teamName}" has expired after 2 rounds.`,
-        }
-        events.push(expireEvent)
-        return {
-          ...eff,
-          status: EffectStatus.Expired,
-          data: {
-            ...eff.data,
-            roundsRemaining: 0,
-          },
-        }
-      }
-      return {
-        ...eff,
-        data: {
-          ...eff.data,
-          roundsRemaining: newRounds,
-        },
-      }
-    }
-    return eff
-  })
 
   const newState: GameState = {
     ...state,
     currentTurn: newTurn,
     turnOrderIndex: nextOrderIndex,
-    activeEffects: updatedActiveEffects,
     eventHistory: [...state.eventHistory, ...events],
   }
 
@@ -290,7 +239,7 @@ export function startTurn(
 }
 
 /**
- * Assigns a question to the current turn.
+ * Assigns a question to the current turn (kept hidden until displayed).
  */
 export function assignQuestionToTurn(
   turn: TurnState,
@@ -299,6 +248,38 @@ export function assignQuestionToTurn(
   return {
     ...turn,
     currentQuestionId: questionId,
+    phase: TurnPhase.QuestionActive,
+  }
+}
+
+/**
+ * Displays the question, reveals it to the team, and activates the question phase.
+ */
+export function displayQuestionOnTurn(
+  turn: TurnState,
+  questionId?: QuestionId,
+): TurnState {
+  return {
+    ...turn,
+    currentQuestionId: questionId ?? turn.currentQuestionId,
+    questionRevealed: true,
+    phase: TurnPhase.QuestionActive,
+  }
+}
+
+/**
+ * Displays two questions simultaneously on the same screen.
+ */
+export function displayTwoQuestionsOnTurn(
+  turn: TurnState,
+  firstQuestionId: QuestionId,
+  secondQuestionId: QuestionId,
+): TurnState {
+  return {
+    ...turn,
+    currentQuestionId: firstQuestionId,
+    secondQuestionId,
+    questionRevealed: true,
     phase: TurnPhase.QuestionActive,
   }
 }
@@ -382,5 +363,97 @@ export function completeTurn(
     success: true,
     state: newState,
     events: [event],
+  }
+}
+
+/**
+ * Skips the current turn and question, and immediately moves to the next eligible team.
+ * Never gives a turn to a team with all members eliminated.
+ */
+export function skipTurn(
+  state: GameState,
+  timestamp: Timestamp = now(),
+): { success: true; state: GameState; events: readonly GameEvent[] } | { success: false; error: string } {
+  if (!state.currentTurn) {
+    return {
+      success: false,
+      error: 'Cannot skip turn: no turn is currently active.',
+    }
+  }
+
+  const currentTurn = state.currentTurn
+  const currentTeam = state.teams.find((t) => t.id === currentTurn.activeTeamId)
+  const currentTeamName = currentTeam?.name ?? currentTurn.activeTeamId
+
+  const events: GameEvent[] = []
+
+  // Record question skipped event
+  if (currentTurn.currentQuestionId) {
+    events.push({
+      id: createEventId(),
+      timestamp,
+      turnNumber: currentTurn.turnNumber,
+      type: GameEventType.QuestionSkipped,
+      payload: {
+        questionId: currentTurn.currentQuestionId,
+        skippedQuestionId: currentTurn.currentQuestionId,
+        secondQuestionId: currentTurn.secondQuestionId,
+        teamId: currentTurn.activeTeamId,
+      },
+      description: `Question ${currentTurn.currentQuestionId} was skipped.`,
+    })
+  }
+
+  // Record turn skipped event
+  events.push({
+    id: createEventId(),
+    timestamp,
+    turnNumber: currentTurn.turnNumber,
+    type: GameEventType.TurnSkipped,
+    payload: {
+      turnNumber: currentTurn.turnNumber,
+      teamId: currentTurn.activeTeamId,
+      teamName: currentTeamName,
+    },
+    description: `Turn ${currentTurn.turnNumber} for ${currentTeamName} was skipped by organiser.`,
+  })
+
+  // Close out current turn
+  const closedTurn: TurnState = {
+    ...currentTurn,
+    phase: TurnPhase.TurnComplete,
+    timer: stopTimer(currentTurn.timer),
+  }
+
+  const stateWithTurnClosed: GameState = {
+    ...state,
+    currentTurn: closedTurn,
+    eventHistory: [...state.eventHistory, ...events],
+  }
+
+  // Find next eligible team starting after current turn team
+  const next = findNextEligibleTeam(stateWithTurnClosed, state.turnOrderIndex)
+  if (!next) {
+    return {
+      success: true,
+      state: stateWithTurnClosed,
+      events,
+    }
+  }
+
+  // Start new turn for the next eligible team immediately
+  const startResult = startTurn(stateWithTurnClosed, next.teamId, timestamp)
+  if (!startResult.success) {
+    return {
+      success: true,
+      state: stateWithTurnClosed,
+      events,
+    }
+  }
+
+  return {
+    success: true,
+    state: startResult.state,
+    events: [...events, ...startResult.events],
   }
 }

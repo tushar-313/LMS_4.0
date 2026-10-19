@@ -10,9 +10,6 @@ import { render, screen } from '@testing-library/react'
 import { GameSessionManager } from '../../persistence/session-manager'
 import {
   ActionType,
-  CardTier,
-  CardType,
-  EffectStatus,
   GamePhase,
   MemberStatus,
   TeamStatus,
@@ -35,9 +32,6 @@ import {
   getPendingWheelResult,
   clearPendingWheelResult,
 } from '../../wheel/wheel-selection'
-import { CARD_DEFINITIONS } from '../../engine/cards/card-definitions'
-import { validateCardProposal } from '../../engine/cards/card-workflow'
-import { createEffectId, createCardInstanceId } from '../../engine/id-factory'
 import { OrganizerDashboard } from '../OrganizerDashboard'
 import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
 
@@ -295,26 +289,21 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
 
   // ─── Scenario 5: Wheel Selection, Card Overrides & Reload Persistence ───────
 
-  describe('Scenario 5: Wheel Selection, Card Overrides & Persistence', () => {
-    it('restricts selection to eligible unshielded members and excludes protected members', () => {
+  describe('Scenario 5: Wheel Selection & Persistence', () => {
+    it('restricts selection to eligible living members and excludes eliminated members', () => {
       const state = createInitialState({ teamCount: 2, membersPerTeam: 3 })
       const team = state.teams[0]!
       const member0 = team.members[0]!
 
-      // Protect member0 with ProtectOne effect
-      const effect = {
-        id: createEffectId(),
-        cardType: CardType.ProtectOne,
-        cardInstanceId: createCardInstanceId(),
-        sourceTeamId: team.id,
-        targetTeamId: null,
-        createdAtTurn: 1,
-        expiresAtTurn: 1,
-        status: EffectStatus.InProgress,
-        data: { kind: 'protect_one' as const, protectedMemberId: member0.id },
+      // Eliminate member0
+      const updatedTeam = {
+        ...team,
+        members: team.members.map((m) =>
+          m.id === member0.id ? { ...m, status: MemberStatus.Eliminated } : m,
+        ),
       }
 
-      const eligible = getEligibleMembersForWheel(team, [effect])
+      const eligible = getEligibleMembersForWheel(updatedTeam)
       expect(eligible).toHaveLength(2)
       expect(eligible.some((m) => m.id === member0.id)).toBe(false)
     })
@@ -341,78 +330,81 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
     })
   })
 
-  // ─── Scenario 6: All 22 Power Cards Validation & Physical Workflow ──────────
+  // ─── Scenario 6: Manual Controls System ───────────────────────────────────
 
-  describe('Scenario 6: Power Cards Registry & Timing Validation', () => {
-    it('contains all 22 official cards categorized by Tier 1, 2, and 3', () => {
-      const cards = Object.values(CARD_DEFINITIONS)
-      expect(cards).toHaveLength(22)
-
-      const green = cards.filter((c) => c.tier === CardTier.Green)
-      const blue = cards.filter((c) => c.tier === CardTier.Blue)
-      const red = cards.filter((c) => c.tier === CardTier.Red)
-
-      expect(green).toHaveLength(8)
-      expect(blue).toHaveLength(8)
-      expect(red).toHaveLength(6)
-    })
-
-    it('rejects card play in wrong activation window and accepts in valid window', async () => {
-      const session = new GameSessionManager(`p5_cards_${Date.now()}`)
+  describe('Scenario 6: Manual Controls System', () => {
+    it('executes manual controls: display two questions, edit timer, and no elimination', async () => {
+      const session = new GameSessionManager(`p5_controls_${Date.now()}`)
       const initial = createInitialState({ teamCount: 4, membersPerTeam: 2 })
       await session.startNewGame(initial, { force: true })
       await session.executeAction({ type: ActionType.StartGame, timestamp: '2026-10-19T10:00:00.000Z' })
       await session.executeAction({ type: ActionType.StartTurn, timestamp: '2026-10-19T10:00:01.000Z' })
 
-      const activeTeamId = session.getState()!.currentTurn!.activeTeamId
+      const parseRes = parseQuestionCSV(testingQuestionBankCSV)
+      const q1 = parseRes.questions[0]!
+      const q2 = parseRes.questions[1]!
 
-      // Shield is BeforeQuestion (valid during PreQuestion)
-      const validShield = await session.executeAction({
-        type: ActionType.PlayCard,
-        cardType: CardType.Shield,
-        sourceTeamId: activeTeamId,
+      await session.executeAction({
+        type: ActionType.AssignQuestion,
+        questionId: q1.id,
         timestamp: '2026-10-19T10:00:02.000Z',
       })
-      expect(validShield.success).toBe(true)
 
-      // Second card in same question by same team is rejected (1 card per team per question)
-      const secondCard = await session.executeAction({
-        type: ActionType.PlayCard,
-        cardType: CardType.ExtraTime,
-        sourceTeamId: activeTeamId,
+      // Display Two Questions
+      const disp2Res = await session.executeAction({
+        type: ActionType.DisplayTwoQuestions,
+        secondQuestionId: q2.id,
         timestamp: '2026-10-19T10:00:03.000Z',
       })
-      expect(secondCard.success).toBe(false)
+      expect(disp2Res.success).toBe(true)
+      let state = session.getState()!
+      expect(state.currentTurn?.questionRevealed).toBe(true)
+      expect(state.currentTurn?.secondQuestionId).toBe(q2.id)
+
+      // Edit timer
+      const editTimer = await session.executeAction({
+        type: ActionType.SetTimerDuration,
+        durationMs: 45_000,
+        timestamp: '2026-10-19T10:00:04.000Z',
+      })
+      expect(editTimer.success).toBe(true)
+      state = session.getState()!
+      expect(state.currentTurn?.timer.totalDurationMs).toBe(45_000)
+
+      // Judge wrong
+      await session.executeAction({
+        type: ActionType.JudgeAnswer,
+        isCorrect: false,
+        timestamp: '2026-10-19T10:00:10.000Z',
+      })
+
+      // No Elimination button
+      const noElim = await session.executeAction({
+        type: ActionType.NoElimination,
+        timestamp: '2026-10-19T10:00:12.000Z',
+      })
+      expect(noElim.success).toBe(true)
+      state = session.getState()!
+      expect(state.currentTurn?.phase).toBe(TurnPhase.TurnComplete)
     })
 
-    it('rejected card proposal does not consume card opportunity or mutate state', () => {
-      let state = createInitialState({ teamCount: 4, membersPerTeam: 2 })
-      state = {
-        ...state,
-        phase: GamePhase.Round1,
-        currentTurn: {
-          turnNumber: 1,
-          activeTeamId: state.teams[0]!.id,
-          phase: TurnPhase.PreQuestion,
-          currentQuestionId: null,
-          cardPlayedThisTurn: null,
-          cardUsedThisTurn: false,
-          timer: { status: TimerStatus.Inactive, totalDurationMs: 30000, deadlineMs: null, remainingMs: 30000, baseDurationMs: 30000, modifiers: [] },
-          submittedAnswer: null,
-          answerJudgment: null,
-          constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
-        },
-      }
-      const teamId = state.teams[0]!.id
+    it('Skip Question immediately skips turn and moves to next eligible team without elimination', async () => {
+      const session = new GameSessionManager(`p5_skip_${Date.now()}`)
+      const initial = createInitialState({ teamCount: 4, membersPerTeam: 2 })
+      await session.startNewGame(initial, { force: true })
+      await session.executeAction({ type: ActionType.StartGame, timestamp: '2026-10-19T10:00:00.000Z' })
+      await session.executeAction({ type: ActionType.StartTurn, timestamp: '2026-10-19T10:00:01.000Z' })
 
-      // Validate proposal that requires target but target is missing
-      const preview = validateCardProposal(state, {
-        cardType: CardType.TimeBomb,
-        sourceTeamId: teamId,
-        // missing targetTeamId
+      const team0Id = session.getState()!.currentTurn!.activeTeamId
+      const skipRes = await session.executeAction({
+        type: ActionType.SkipQuestion,
+        timestamp: '2026-10-19T10:00:03.000Z',
       })
-      expect(preview.valid).toBe(false)
-      expect(preview.errors.some((e) => e.toLowerCase().includes('target'))).toBe(true)
+      expect(skipRes.success).toBe(true)
+      const state = session.getState()!
+      expect(state.currentTurn?.activeTeamId).not.toBe(team0Id)
+      expect(state.currentTurn?.turnNumber).toBe(2)
+      expect(state.currentTurn?.questionRevealed).toBe(false)
     })
   })
 
@@ -563,18 +555,23 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
   // ─── Scenario 10: UI Smoke Test ─────────────────────────────────────────────
 
   describe('Scenario 10: UI Smoke Test', () => {
-    it('renders OrganizerDashboard with full layout, controls, and team grid', async () => {
+    it('renders OrganizerDashboard without unwanted controls and with bundled question bank loaded', async () => {
       render(<OrganizerDashboard />)
 
       // Verify header title and role badge
       expect(await screen.findByText('Last Man Standing 4.0')).toBeInTheDocument()
       expect(screen.getByText('Organizer Dashboard')).toBeInTheDocument()
 
-      // Verify controls
-      const uploadButtons = screen.getAllByText('Upload Questions CSV')
-      expect(uploadButtons.length).toBeGreaterThanOrEqual(1)
-      expect(screen.getByText('Export Backup')).toBeInTheDocument()
-      expect(screen.getByText('Import Backup')).toBeInTheDocument()
+      // Verify removed controls are NOT visible in UI
+      expect(screen.queryByText('Upload Questions CSV')).not.toBeInTheDocument()
+      expect(screen.queryByText('Export Backup')).not.toBeInTheDocument()
+      expect(screen.queryByText('Import Backup')).not.toBeInTheDocument()
+      expect(screen.queryByText('Organizer Action Log (Audit Trail)')).not.toBeInTheDocument()
+
+      // Verify bundled question bank is loaded automatically (25 unused)
+      expect(screen.getByText(/25\s+unused/)).toBeInTheDocument()
+
+      // Verify essential organizer control is present
       expect(screen.getByText('New Game')).toBeInTheDocument()
     })
   })

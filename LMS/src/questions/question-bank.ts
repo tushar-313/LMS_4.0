@@ -89,10 +89,26 @@ export function getRemainingQuestionCount(bank: QuestionBankState): number {
  * @param randomSource - Injectable random source (defaults to Math.random)
  * @returns Selection result with the question, or a failure with a clear message
  */
+export interface QuestionFilter {
+  domain?: string
+  difficulty?: string
+}
+
 export function selectRandomQuestion(
   bank: QuestionBankState,
-  randomSource: RandomSource = Math.random,
+  randomSourceOrFilter?: RandomSource | QuestionFilter,
+  maybeFilter?: QuestionFilter,
 ): SelectQuestionResult {
+  let randomSource: RandomSource = Math.random
+  let filter: QuestionFilter | undefined
+
+  if (typeof randomSourceOrFilter === 'function') {
+    randomSource = randomSourceOrFilter
+    filter = maybeFilter
+  } else if (randomSourceOrFilter && typeof randomSourceOrFilter === 'object') {
+    filter = randomSourceOrFilter
+  }
+
   if (bank.questions.length === 0) {
     return {
       success: false,
@@ -111,13 +127,105 @@ export function selectRandomQuestion(
     }
   }
 
-  const index = Math.floor(randomSource() * unused.length)
-  const selected = unused[index]!
+  let candidates = unused
+
+  // Filter by Domain (if specified and not 'all')
+  if (filter?.domain && filter.domain.trim() !== '' && filter.domain.toLowerCase() !== 'all') {
+    candidates = candidates.filter(
+      (q) => q.domain.toLowerCase() === filter.domain!.trim().toLowerCase(),
+    )
+  }
+
+  // Filter by Difficulty (if specified and not 'all')
+  if (filter?.difficulty && filter.difficulty.trim() !== '' && filter.difficulty.toLowerCase() !== 'all') {
+    candidates = candidates.filter(
+      (q) => q.difficulty.toLowerCase() === filter.difficulty!.trim().toLowerCase(),
+    )
+  }
+
+  if (candidates.length === 0) {
+    const hasDomain = Boolean(filter?.domain && filter.domain.trim() !== '' && filter.domain.toLowerCase() !== 'all')
+    const hasDiff = Boolean(filter?.difficulty && filter.difficulty.trim() !== '' && filter.difficulty.toLowerCase() !== 'all')
+
+    let errorMsg = 'No unused questions remain matching the selected criteria. Please adjust your global domain or difficulty settings.'
+    if (hasDomain && hasDiff) {
+      errorMsg = `No unused questions remain matching domain "${filter!.domain}" and difficulty "${filter!.difficulty!.toUpperCase()}". Please adjust your global domain or difficulty settings.`
+    } else if (hasDiff) {
+      errorMsg = `No unused ${filter!.difficulty!.toUpperCase()} questions remain. Please adjust your global domain or difficulty settings.`
+    } else if (hasDomain) {
+      errorMsg = `No unused questions remain in domain "${filter!.domain}". Please adjust your global domain or difficulty settings.`
+    }
+
+    return {
+      success: false,
+      error: errorMsg,
+      remainingCount: unused.length,
+    }
+  }
+
+  const index = Math.floor(randomSource() * candidates.length)
+  const selected = candidates[index]!
 
   return {
     success: true,
     question: selected,
   }
+}
+
+/**
+ * Extracts all unique available domains from the loaded question bank.
+ */
+export function getAvailableDomains(bank: QuestionBankState): string[] {
+  const domains = new Set<string>()
+  for (const q of bank.questions) {
+    if (q.domain) {
+      domains.add(q.domain)
+    }
+  }
+  return Array.from(domains).sort()
+}
+
+/**
+ * Returns remaining unused count and total count matching given domain/difficulty filter.
+ */
+export function getFilterCounts(
+  bank: QuestionBankState,
+  filter?: QuestionFilter,
+): { remaining: number; total: number } {
+  let matchedTotal = bank.questions
+  if (filter?.domain && filter.domain.toLowerCase() !== 'all') {
+    matchedTotal = matchedTotal.filter((q) => q.domain.toLowerCase() === filter.domain!.toLowerCase())
+  }
+  if (filter?.difficulty && filter.difficulty.toLowerCase() !== 'all') {
+    matchedTotal = matchedTotal.filter((q) => q.difficulty.toLowerCase() === filter.difficulty!.toLowerCase())
+  }
+
+  const unused = getUnusedQuestions(bank)
+  let matchedUnused = unused
+  if (filter?.domain && filter.domain.toLowerCase() !== 'all') {
+    matchedUnused = matchedUnused.filter((q) => q.domain.toLowerCase() === filter.domain!.toLowerCase())
+  }
+  if (filter?.difficulty && filter.difficulty.toLowerCase() !== 'all') {
+    matchedUnused = matchedUnused.filter((q) => q.difficulty.toLowerCase() === filter.difficulty!.toLowerCase())
+  }
+
+  return {
+    remaining: matchedUnused.length,
+    total: matchedTotal.length,
+  }
+}
+
+/**
+ * Returns counts of unused questions by difficulty.
+ */
+export function getRemainingDifficultyCounts(bank: QuestionBankState): Record<string, number> {
+  const unused = getUnusedQuestions(bank)
+  const counts: Record<string, number> = { easy: 0, medium: 0, hard: 0, all: unused.length }
+  for (const q of unused) {
+    const diff = q.difficulty.toLowerCase()
+    counts[diff] = (counts[diff] ?? 0) + 1
+  }
+  return counts
 }
 
 /**
@@ -157,14 +265,20 @@ export function deriveUsedQuestionIdsFromState(state: {
 
   // 1. From event history
   for (const event of state.eventHistory) {
-    if (event.type === 'question_assigned' && event.payload && typeof event.payload.questionId === 'string') {
+    if ((event.type === 'question_assigned' || event.type === 'second_chance_granted') && event.payload && typeof event.payload.questionId === 'string') {
       ids.add(event.payload.questionId)
+    }
+    if (event.type === 'two_questions_displayed' && event.payload && typeof event.payload.secondQuestionId === 'string') {
+      ids.add(event.payload.secondQuestionId)
     }
   }
 
   // 2. From current active turn
   if (state.currentTurn?.currentQuestionId) {
     ids.add(state.currentTurn.currentQuestionId)
+  }
+  if ((state.currentTurn as any)?.secondQuestionId) {
+    ids.add((state.currentTurn as any).secondQuestionId)
   }
 
   return Array.from(ids)

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { GameSessionManager } from '../../persistence/session-manager'
 import {
   ActionType,
-  CardType,
   GamePhase,
   MemberStatus,
   TurnPhase,
@@ -165,27 +164,43 @@ describe('Dashboard End-to-End Workflow Integration', () => {
     expect(activeTeam.members.every((m) => m.status === MemberStatus.Active)).toBe(true)
   })
 
-  it('supports card proposal, organiser confirmation, and effect application', async () => {
-    const session = new GameSessionManager(`test_db_cards_${Date.now()}`)
+  it('supports manual controls: editing timer duration and no elimination through session manager', async () => {
+    const session = new GameSessionManager(`test_db_manual_${Date.now()}`)
     const initial = createInitialState({ teamCount: 4, membersPerTeam: 2 })
     await session.startNewGame(initial, { force: true })
     await session.executeAction({ type: ActionType.StartGame, timestamp: '2026-10-19T10:00:00.000Z' })
     await session.executeAction({ type: ActionType.StartTurn, timestamp: '2026-10-19T10:00:01.000Z' })
 
-    let state = session.getState()!
-    const activeTeamId = state.currentTurn!.activeTeamId
-
-    // Play Shield card during PreQuestion
-    const cardRes = await session.executeAction({
-      type: ActionType.PlayCard,
-      cardType: CardType.Shield,
-      sourceTeamId: activeTeamId,
+    // Display question
+    await session.executeAction({
+      type: ActionType.DisplayQuestion,
       timestamp: '2026-10-19T10:00:02.000Z',
     })
 
-    expect(cardRes.success).toBe(true)
+    // Edit timer to 45 seconds
+    const editTimerRes = await session.executeAction({
+      type: ActionType.SetTimerDuration,
+      durationMs: 45_000,
+      timestamp: '2026-10-19T10:00:03.000Z',
+    })
+    expect(editTimerRes.success).toBe(true)
+    let state = session.getState()!
+    expect(state.currentTurn?.timer.totalDurationMs).toBe(45_000)
+
+    // Judge answer wrong
+    await session.executeAction({
+      type: ActionType.JudgeAnswer,
+      isCorrect: false,
+      timestamp: '2026-10-19T10:00:10.000Z',
+    })
+
+    // Apply No Elimination
+    const noElimRes = await session.executeAction({
+      type: ActionType.NoElimination,
+      timestamp: '2026-10-19T10:00:12.000Z',
+    })
+    expect(noElimRes.success).toBe(true)
     state = session.getState()!
-    // Active effect Shield is created for this turn
-    expect(state.activeEffects.some((e) => e.cardType === CardType.Shield && e.sourceTeamId === activeTeamId)).toBe(true)
+    expect(state.currentTurn?.phase).toBe(TurnPhase.TurnComplete)
   })
 })

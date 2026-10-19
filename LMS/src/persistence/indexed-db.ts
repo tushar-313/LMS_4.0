@@ -56,7 +56,30 @@ export async function getLMSDatabase(
         db.createObjectStore('meta', { keyPath: 'id' })
       }
     },
+    blocked() {
+      console.warn('[LMS DB] Database upgrade blocked by another connection.')
+    },
+    blocking() {
+      if (dbInstance) {
+        dbInstance.close()
+        dbInstance = null
+      }
+    },
+    terminated() {
+      dbInstance = null
+    },
   })
+
+  // Invalidate cached connection on close or versionchange
+  dbInstance.onclose = () => {
+    dbInstance = null
+  }
+  dbInstance.onversionchange = () => {
+    if (dbInstance) {
+      dbInstance.close()
+      dbInstance = null
+    }
+  }
 
   return dbInstance
 }
@@ -151,6 +174,11 @@ export async function saveGameState(
 
     if (existing) {
       if (expectedRevision !== undefined && existing.revision !== expectedRevision) {
+        try {
+          tx.abort()
+        } catch {
+          // Ignore if transaction already closed or aborted
+        }
         await tx.done.catch(() => {})
         return {
           success: false,
@@ -193,6 +221,9 @@ export async function saveGameState(
       state: stateToSave,
     }
   } catch (err) {
+    if (err instanceof Error && (err.name === 'InvalidStateError' || err.name === 'TransactionInactiveError')) {
+      dbInstance = null
+    }
     const message = err instanceof Error ? err.message : String(err)
     return {
       success: false,

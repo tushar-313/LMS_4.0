@@ -2,12 +2,13 @@
  * Timer Display Component
  *
  * High-visibility countdown display optimized for projector visibility.
- * Implements absolute deadline recovery and manual organiser control.
+ * Implements absolute deadline recovery, countdown audio cue, and manual organiser duration edits.
  */
 
 import React, { useEffect, useState } from 'react'
 import { TimerStatus } from '../engine/types'
 import type { TimerState } from '../engine/types'
+import { timerAudio } from './timer-audio'
 
 interface TimerDisplayProps {
   timer: TimerState
@@ -15,6 +16,7 @@ interface TimerDisplayProps {
   onPause: () => void
   onResume: () => void
   onExpire: () => void
+  onSetDuration?: (seconds: number) => void
   disabled?: boolean
 }
 
@@ -24,6 +26,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
   onPause,
   onResume,
   onExpire,
+  onSetDuration,
   disabled,
 }) => {
   const [displaySeconds, setDisplaySeconds] = useState<number>(() => {
@@ -33,9 +36,15 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
     return Math.ceil(timer.remainingMs / 1000)
   })
 
+  const [isEditing, setIsEditing] = useState(false)
+  const [customSeconds, setCustomSeconds] = useState<string>(() =>
+    String(Math.round(timer.totalDurationMs / 1000))
+  )
+
   useEffect(() => {
     if (timer.status !== TimerStatus.Running || !timer.deadlineMs) {
       setDisplaySeconds(Math.ceil(timer.remainingMs / 1000))
+      timerAudio.reset()
       return
     }
 
@@ -43,6 +52,7 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
       const remainingMs = timer.deadlineMs ? timer.deadlineMs - Date.now() : 0
       const sec = Math.max(0, Math.ceil(remainingMs / 1000))
       setDisplaySeconds(sec)
+      timerAudio.tick(remainingMs, true)
       if (sec === 0) {
         clearInterval(interval)
       }
@@ -65,11 +75,59 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
     timerColor = 'text-amber-600 bg-amber-50 border-amber-300'
   }
 
+  const handleSaveDuration = (e: React.FormEvent) => {
+    e.preventDefault()
+    const sec = parseInt(customSeconds, 10)
+    if (!isNaN(sec) && sec > 0 && onSetDuration) {
+      onSetDuration(sec)
+      setIsEditing(false)
+    }
+  }
+
   return (
     <div className="flex flex-col items-center justify-center p-4 bg-white border border-slate-200 rounded-lg shadow-sm">
-      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-        Countdown Timer (Projector Display)
+      <div className="flex items-center justify-between w-full mb-1 px-1">
+        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Countdown Timer
+        </span>
+
+        {onSetDuration && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              setCustomSeconds(String(Math.max(1, displaySeconds)))
+              setIsEditing(!isEditing)
+            }}
+            className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold underline"
+          >
+            {isEditing ? 'Close' : 'Edit Duration'}
+          </button>
+        )}
       </div>
+
+      {/* Inline Duration Edit Form */}
+      {isEditing && onSetDuration && (
+        <form onSubmit={handleSaveDuration} className="w-full mb-3 p-2.5 bg-slate-50 border border-slate-200 rounded-md flex items-center justify-between gap-2">
+          <label className="text-xs font-bold text-slate-700 whitespace-nowrap">
+            Duration (sec):
+          </label>
+          <input
+            type="number"
+            min="1"
+            max="600"
+            value={customSeconds}
+            onChange={(e) => setCustomSeconds(e.target.value)}
+            className="w-20 px-2 py-1 text-xs border border-slate-300 rounded font-mono font-bold text-center focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          />
+          <button
+            type="submit"
+            className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded transition-colors"
+          >
+            Confirm
+          </button>
+        </form>
+      )}
 
       <div
         className={`px-8 py-3 rounded-lg border-2 font-mono text-6xl md:text-7xl font-extrabold tracking-tight ${timerColor} transition-colors`}
@@ -79,11 +137,9 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
       <div className="mt-2 text-xs font-medium text-slate-500">
         Status: <span className="font-semibold text-slate-700 capitalize">{timer.status}</span>
-        {timer.modifiers.length > 0 && (
-          <span className="ml-2 text-indigo-600">
-            ({timer.modifiers.map((m) => `${m.deltaMs > 0 ? '+' : ''}${Math.round(m.deltaMs / 1000)}s ${m.source}`).join(', ')})
-          </span>
-        )}
+        <span className="ml-2 text-slate-400">
+          (Base: {Math.round(timer.totalDurationMs / 1000)}s)
+        </span>
       </div>
 
       {isExpired && (
@@ -96,7 +152,10 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
         {timer.status === TimerStatus.Inactive && (
           <button
             type="button"
-            onClick={onStart}
+            onClick={() => {
+              timerAudio.initOrResume()
+              onStart()
+            }}
             disabled={disabled}
             className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium text-sm rounded shadow-sm transition-colors"
           >
@@ -108,7 +167,10 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
           <>
             <button
               type="button"
-              onClick={onPause}
+              onClick={() => {
+                timerAudio.reset()
+                onPause()
+              }}
               disabled={disabled}
               className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-medium text-sm rounded shadow-sm transition-colors"
             >
@@ -116,7 +178,10 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
             </button>
             <button
               type="button"
-              onClick={onExpire}
+              onClick={() => {
+                timerAudio.reset()
+                onExpire()
+              }}
               disabled={disabled}
               className="px-4 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-medium text-sm rounded shadow-sm transition-colors"
             >
@@ -129,7 +194,10 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
           <>
             <button
               type="button"
-              onClick={onResume}
+              onClick={() => {
+                timerAudio.initOrResume()
+                onResume()
+              }}
               disabled={disabled}
               className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium text-sm rounded shadow-sm transition-colors"
             >
@@ -137,7 +205,10 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
             </button>
             <button
               type="button"
-              onClick={onExpire}
+              onClick={() => {
+                timerAudio.reset()
+                onExpire()
+              }}
               disabled={disabled}
               className="px-4 py-1.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-medium text-sm rounded shadow-sm transition-colors"
             >

@@ -59,6 +59,10 @@ export interface InitialStateOptions {
   qualificationTarget?: number
   /** Default timer duration in ms (defaults to 60,000) */
   defaultTimerDurationMs?: number
+  /** Active global question domain filter (defaults to 'all') */
+  activeDomain?: string
+  /** Active global question difficulty filter (defaults to 'all') */
+  activeDifficulty?: string
   /** Custom team names (defaults to Team 1, Team 2, ...) */
   teamNames?: string[]
   /** Custom member names grouped by team index */
@@ -191,8 +195,6 @@ export function createInitialState(options: InitialStateOptions = {}): GameState
       name: teamName,
       members,
       status: TeamStatus.Active,
-      cardInventory: [],
-      consumedCards: [],
     })
 
     turnOrder.push(teamId)
@@ -223,10 +225,10 @@ export function createInitialState(options: InitialStateOptions = {}): GameState
     teams,
     turnOrder,
     turnOrderIndex: 0,
-    cards: [],
-    activeEffects: [],
     eventHistory: [initialEvent],
     defaultTimerDurationMs,
+    activeDomain: options.activeDomain ?? 'all',
+    activeDifficulty: options.activeDifficulty ?? 'all',
     qualificationTarget,
     questionBankStats: createInitialQuestionBankStats(),
   }

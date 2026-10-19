@@ -3,14 +3,9 @@
  *
  * Generates branded IDs for type-safe identification throughout the game engine.
  * Uses crypto.randomUUID() for globally unique IDs.
- *
- * In test environments, these can be replaced with deterministic factories
- * by passing explicit IDs to the creation functions.
  */
 
 import type {
-  CardInstanceId,
-  EffectId,
   EventId,
   MemberId,
   QuestionId,
@@ -33,16 +28,8 @@ export function createQuestionId(explicit?: string): QuestionId {
   return (explicit ?? `q-${uuid()}`) as QuestionId
 }
 
-export function createCardInstanceId(explicit?: string): CardInstanceId {
-  return (explicit ?? `card-${uuid()}`) as CardInstanceId
-}
-
 export function createEventId(explicit?: string): EventId {
   return (explicit ?? `event-${uuid()}`) as EventId
-}
-
-export function createEffectId(explicit?: string): EffectId {
-  return (explicit ?? `effect-${uuid()}`) as EffectId
 }
 
 /**

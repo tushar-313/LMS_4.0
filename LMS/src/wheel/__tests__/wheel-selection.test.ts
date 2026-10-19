@@ -11,8 +11,7 @@ import {
   clearPendingWheelResult,
 } from '../wheel-selection'
 import { createInitialState } from '../../engine/state-factory'
-import { CardType, EffectStatus, GamePhase, MemberStatus, TurnPhase } from '../../engine/types'
-import { createCardInstanceId, createEffectId } from '../../engine/id-factory'
+import { GamePhase, MemberStatus } from '../../engine/types'
 import { applyAction } from '../../engine/game-engine'
 import { ActionType } from '../../engine/types'
 
@@ -40,7 +39,7 @@ describe('Wheel Selection', () => {
     let state = createInitialState({ teamCount: 2, membersPerTeam: 3 })
     const team = state.teams[0]!
 
-    // Eliminate member 0
+    // Eliminate member 0, protect member 1
     state = {
       ...state,
       teams: state.teams.map((t) =>
@@ -60,7 +59,7 @@ describe('Wheel Selection', () => {
     }
 
     const updatedTeam = state.teams[0]!
-    const eligible = getEligibleMembersForWheel(updatedTeam, state.activeEffects)
+    const eligible = getEligibleMembersForWheel(updatedTeam)
     expect(eligible).toHaveLength(1)
     expect(eligible[0]!.id).toBe(updatedTeam.members[2]!.id)
 
@@ -95,111 +94,6 @@ describe('Wheel Selection', () => {
     }
   })
 
-  it('excludes member protected by ProtectOne card effect', () => {
-    const state = createInitialState({ teamCount: 2, membersPerTeam: 3 })
-    const team = state.teams[0]!
-    const protectedMember = team.members[0]!
-
-    const effect = {
-      id: createEffectId(),
-      cardType: CardType.ProtectOne,
-      cardInstanceId: createCardInstanceId(),
-      sourceTeamId: team.id,
-      targetTeamId: null,
-      createdAtTurn: 1,
-      expiresAtTurn: 1,
-      status: EffectStatus.InProgress,
-      data: {
-        kind: 'protect_one' as const,
-        protectedMemberId: protectedMember.id,
-      },
-    }
-
-    const eligible = getEligibleMembersForWheel(team, [effect])
-    expect(eligible).toHaveLength(2)
-    expect(eligible.some((m) => m.id === protectedMember.id)).toBe(false)
-  })
-
-  it('blocks wheel spin when Shield card is active for the team', () => {
-    let state = createInitialState({ teamCount: 2, membersPerTeam: 3 })
-    const team = state.teams[0]!
-
-    state = {
-      ...state,
-      currentTurn: {
-        turnNumber: 1,
-        activeTeamId: team.id,
-        phase: TurnPhase.AnswerWrong,
-        currentQuestionId: null,
-        cardPlayedThisTurn: null,
-        cardUsedThisTurn: true,
-        timer: { ...state.teams[0]!.members[0]! as any, status: 'inactive' as any, totalDurationMs: 0, deadlineMs: null, remainingMs: 0, baseDurationMs: 0, modifiers: [] },
-        submittedAnswer: null,
-        answerJudgment: false,
-        constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
-      },
-      activeEffects: [
-        {
-          id: createEffectId(),
-          cardType: CardType.Shield,
-          cardInstanceId: createCardInstanceId(),
-          sourceTeamId: team.id,
-          targetTeamId: null,
-          createdAtTurn: 1,
-          expiresAtTurn: 1,
-          status: EffectStatus.InProgress,
-          data: { kind: 'generic' },
-        },
-      ],
-    }
-
-    const res = spinWheel(state, team.id)
-    expect(res.success).toBe(false)
-    if (!res.success) {
-      expect(res.error).toContain('protected by Shield')
-    }
-  })
-
-  it('blocks wheel spin when Sacrifice card is active (team chooses instead)', () => {
-    let state = createInitialState({ teamCount: 2, membersPerTeam: 3 })
-    const team = state.teams[0]!
-
-    state = {
-      ...state,
-      currentTurn: {
-        turnNumber: 1,
-        activeTeamId: team.id,
-        phase: TurnPhase.AnswerWrong,
-        currentQuestionId: null,
-        cardPlayedThisTurn: null,
-        cardUsedThisTurn: true,
-        timer: { status: 'inactive' as any, totalDurationMs: 0, deadlineMs: null, remainingMs: 0, baseDurationMs: 0, modifiers: [] },
-        submittedAnswer: null,
-        answerJudgment: false,
-        constraints: { answerAlone: false, soloMemberId: null, timerOverrideMs: null },
-      },
-      activeEffects: [
-        {
-          id: createEffectId(),
-          cardType: CardType.Sacrifice,
-          cardInstanceId: createCardInstanceId(),
-          sourceTeamId: team.id,
-          targetTeamId: null,
-          createdAtTurn: 1,
-          expiresAtTurn: 1,
-          status: EffectStatus.InProgress,
-          data: { kind: 'generic' },
-        },
-      ],
-    }
-
-    const res = spinWheel(state, team.id)
-    expect(res.success).toBe(false)
-    if (!res.success) {
-      expect(res.error).toContain('Sacrifice card is active')
-    }
-  })
-
   it('spinning does NOT automatically eliminate; organiser must apply EliminateMember through engine', () => {
     let state = createInitialState({ teamCount: 2, membersPerTeam: 2 })
     state = { ...state, phase: GamePhase.Round1 }
@@ -224,6 +118,29 @@ describe('Wheel Selection', () => {
         expect(afterElim?.status).toBe(MemberStatus.Eliminated)
       }
     }
+  })
+
+  it('allows spinning again to reroll selection without eliminating', () => {
+    const state = createInitialState({ teamCount: 2, membersPerTeam: 4 })
+    const team = state.teams[0]!
+
+    // First spin
+    const res1 = spinWheel(state, team.id, () => 0)
+    expect(res1.success).toBe(true)
+    if (res1.success) {
+      expect(res1.selectedMember.id).toBe(team.members[0]!.id)
+    }
+
+    // Spin again (reroll)
+    const res2 = spinWheel(state, team.id, () => 0.999)
+    expect(res2.success).toBe(true)
+    if (res2.success) {
+      expect(res2.selectedMember.id).toBe(team.members[3]!.id)
+    }
+
+    // Neither member was eliminated
+    expect(state.teams[0]!.members[0]!.status).toBe(MemberStatus.Active)
+    expect(state.teams[0]!.members[3]!.status).toBe(MemberStatus.Active)
   })
 
   it('persists and restores pending wheel selection without rerolling across refresh', () => {
