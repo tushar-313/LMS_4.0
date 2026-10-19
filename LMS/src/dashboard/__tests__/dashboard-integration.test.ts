@@ -1,7 +1,3 @@
-/**
- * Phase 4 Dashboard & Workflow Integration Tests
- */
-
 import { describe, expect, it } from 'vitest'
 import { GameSessionManager } from '../../persistence/session-manager'
 import {
@@ -17,14 +13,14 @@ import {
   selectRandomQuestion,
   syncUsedQuestionsFromGameState,
 } from '../../questions/question-bank'
-import { SAMPLE_QUESTIONS_CSV } from '../../questions/sample-data'
 import { spinWheel } from '../../wheel/wheel-selection'
 import { createInitialState } from '../../engine/state-factory'
+import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
 
 describe('Dashboard End-to-End Workflow Integration', () => {
   it('runs complete turn flow: setup -> start -> auto-question -> timer -> answer check -> judgment -> wheel -> elimination', async () => {
     const session = new GameSessionManager(`test_db_integration_${Date.now()}`)
-    const parseRes = parseQuestionCSV(SAMPLE_QUESTIONS_CSV)
+    const parseRes = parseQuestionCSV(testingQuestionBankCSV)
     let bank = loadQuestions(parseRes.questions)
 
     // 1. Setup with 20 teams (4 members each as required for the event)
@@ -149,7 +145,7 @@ describe('Dashboard End-to-End Workflow Integration', () => {
     await session.executeAction({ type: ActionType.StartGame, timestamp: '2026-10-19T10:00:00.000Z' })
     await session.executeAction({ type: ActionType.StartTurn, timestamp: '2026-10-19T10:00:01.000Z' })
 
-    const parseRes = parseQuestionCSV(SAMPLE_QUESTIONS_CSV)
+    const parseRes = parseQuestionCSV(testingQuestionBankCSV)
     const q = parseRes.questions[0]!
     await session.executeAction({ type: ActionType.AssignQuestion, questionId: q.id, timestamp: '2026-10-19T10:00:02.000Z' })
     await session.executeAction({ type: ActionType.StartTimer, timestamp: '2026-10-19T10:00:03.000Z' })
