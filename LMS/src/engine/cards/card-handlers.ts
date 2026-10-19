@@ -26,7 +26,7 @@ import type {
 import { createEffectId, createEventId, now } from '../id-factory'
 import { CARD_DEFINITIONS } from './card-definitions'
 import type { CardPlayProposal } from './card-workflow'
-import { validateCardProposal } from './card-workflow'
+import { validateCardProposal, hasActiveIronWall } from './card-workflow'
 import { eliminateMember, reviveMember } from '../elimination'
 import { addTimerModifier, stopTimer } from '../timer-engine'
 
@@ -128,13 +128,23 @@ export function applyConfirmedCardPlay(
     // ─── GREEN CARDS ──────────────────────────────────────────────────────────
 
     case CardType.PassItOn: {
-      // Find next alive team in circular order
+      // Find next alive team in circular order that is not immune via Iron Wall
       const activeAliveTeams = nextState.teams.filter(
         (t) => t.status === TeamStatus.Active && t.members.some((m) => m.status !== MemberStatus.Eliminated),
       )
       const currentIdx = activeAliveTeams.findIndex((t) => t.id === sourceTeam.id)
-      const nextAliveTeam =
-        activeAliveTeams[(currentIdx + 1) % activeAliveTeams.length] ?? activeAliveTeams[0]!
+      let nextAliveTeam = null
+      for (let i = 1; i < activeAliveTeams.length; i++) {
+        const candidate = activeAliveTeams[(currentIdx + i) % activeAliveTeams.length]!
+        if (!hasActiveIronWall(nextState, candidate.id)) {
+          nextAliveTeam = candidate
+          break
+        }
+      }
+      if (!nextAliveTeam) {
+        nextAliveTeam =
+          activeAliveTeams[(currentIdx + 1) % activeAliveTeams.length] ?? activeAliveTeams[0]!
+      }
 
       const passEffect: ActiveEffect = {
         id: createEffectId(),

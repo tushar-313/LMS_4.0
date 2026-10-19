@@ -19,6 +19,7 @@ import {
   ActivationWindow,
   CardTier,
   CardType,
+  GameEventType,
   GamePhase,
   MemberStatus,
   TeamStatus,
@@ -148,7 +149,16 @@ export function validateCardProposal(
 
   // 5. One card per team per question rule
   const turn = state.currentTurn
-  if (turn.activeTeamId === proposal.sourceTeamId && turn.cardUsedThisTurn) {
+  const teamAlreadyPlayedCardThisTurn =
+    (turn.activeTeamId === proposal.sourceTeamId && turn.cardUsedThisTurn) ||
+    state.eventHistory.some(
+      (e) =>
+        e.type === GameEventType.CardPlayed &&
+        e.turnNumber === turn.turnNumber &&
+        e.payload['sourceTeamId'] === proposal.sourceTeamId,
+    )
+
+  if (teamAlreadyPlayedCardThisTurn) {
     errors.push(
       `Team "${sourceTeam.name}" has already played a power card on this question. Rulebook prohibits stacking cards on the same question.`,
     )
@@ -199,6 +209,9 @@ export function validateCardProposal(
         }
         if (targetTeam.status === TeamStatus.Eliminated) {
           errors.push(`Target team "${targetTeam.name}" is already eliminated.`)
+        }
+        if (targetTeam.status === TeamStatus.Qualified) {
+          errors.push(`Target team "${targetTeam.name}" has already qualified and cannot be targeted.`)
         }
         // Iron Wall Immunity Check
         if (hasActiveIronWall(state, targetTeam.id)) {
@@ -256,6 +269,22 @@ export function validateCardProposal(
 
   // 9. Card-Specific Constraints
   switch (proposal.cardType) {
+    case CardType.PassItOn: {
+      const activeAliveTeams = state.teams.filter(
+        (t) =>
+          t.id !== sourceTeam.id &&
+          t.status === TeamStatus.Active &&
+          t.members.some((m) => m.status !== MemberStatus.Eliminated),
+      )
+      const availableReceivers = activeAliveTeams.filter((t) => !hasActiveIronWall(state, t.id))
+      if (activeAliveTeams.length > 0 && availableReceivers.length === 0) {
+        errors.push(
+          'Pass It On cannot be played: all eligible rival teams are immune due to active Iron Wall.',
+        )
+      }
+      break
+    }
+
     case CardType.TradeTheDead: {
       if (!proposal.secondaryMemberId) {
         errors.push(

@@ -381,6 +381,20 @@ export function validateAction(
         )
       } else if (found.member.status === MemberStatus.Protected) {
         errors.push(`Member "${found.member.name}" is protected from elimination.`)
+      } else if (
+        state.currentTurn &&
+        state.currentTurn.activeTeamId === found.team.id &&
+        state.activeEffects.some(
+          (e) =>
+            e.cardType === CardType.Shield &&
+            e.sourceTeamId === found.team.id &&
+            e.createdAtTurn === state.currentTurn?.turnNumber &&
+            e.status === 'in_progress',
+        )
+      ) {
+        errors.push(
+          `Cannot eliminate member "${found.member.name}": Team "${found.team.name}" is protected by an active Shield card on this question.`,
+        )
       }
       break
     }

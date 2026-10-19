@@ -16,6 +16,8 @@
  */
 
 import {
+  CardType,
+  EffectStatus,
   GameEventType,
   GamePhase,
   TeamStatus,
@@ -226,17 +228,64 @@ export function startTurn(
   // Advance index for the subsequent turn (next in sequence)
   const nextOrderIndex = (targetIndex + 1) % state.turnOrder.length
 
+  // Check active Iron Wall effects: decrement duration when turn returns to the team that cast it
+  const events: GameEvent[] = [turnStartedEvent]
+  const updatedActiveEffects = state.activeEffects.map((eff) => {
+    if (
+      eff.cardType === CardType.IronWall &&
+      eff.status === EffectStatus.InProgress &&
+      eff.sourceTeamId === targetTeamId &&
+      turnNumber > eff.createdAtTurn
+    ) {
+      const currentRounds = (eff.data as { roundsRemaining?: number }).roundsRemaining ?? 1
+      const newRounds = currentRounds - 1
+      if (newRounds <= 0) {
+        const expireEvent: GameEvent = {
+          id: createEventId(),
+          timestamp,
+          turnNumber,
+          type: GameEventType.CardEffectResolved,
+          payload: {
+            cardType: CardType.IronWall,
+            teamId: targetTeamId,
+            teamName,
+            status: 'expired',
+          },
+          description: `Iron Wall immunity for "${teamName}" has expired after 2 rounds.`,
+        }
+        events.push(expireEvent)
+        return {
+          ...eff,
+          status: EffectStatus.Expired,
+          data: {
+            ...eff.data,
+            roundsRemaining: 0,
+          },
+        }
+      }
+      return {
+        ...eff,
+        data: {
+          ...eff.data,
+          roundsRemaining: newRounds,
+        },
+      }
+    }
+    return eff
+  })
+
   const newState: GameState = {
     ...state,
     currentTurn: newTurn,
     turnOrderIndex: nextOrderIndex,
-    eventHistory: [...state.eventHistory, turnStartedEvent],
+    activeEffects: updatedActiveEffects,
+    eventHistory: [...state.eventHistory, ...events],
   }
 
   return {
     success: true,
     state: newState,
-    events: [turnStartedEvent],
+    events,
   }
 }
 

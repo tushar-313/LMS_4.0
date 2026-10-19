@@ -107,12 +107,12 @@ describe('Last Man Standing 4.0 — Phase 2: Organiser Physical Card Workflow', 
       const team0 = state.teams[0]!
 
       // Shield must be played before question is read (BeforeQuestion)
-      // Transition turn to Answering
+      // Transition turn to QuestionActive
       state = {
         ...state,
         currentTurn: {
           ...state.currentTurn!,
-          phase: TurnPhase.Answering,
+          phase: TurnPhase.QuestionActive,
         },
       }
 
@@ -122,7 +122,7 @@ describe('Last Man Standing 4.0 — Phase 2: Organiser Physical Card Workflow', 
       })
 
       expect(preview.valid).toBe(false)
-      expect(preview.errors[0]).toMatch(/cannot be activated in timing window/)
+      expect(preview.errors[0]).toMatch(/cannot be played in the current window/)
     })
 
     it('enforces the rule: only one card per team per question', () => {

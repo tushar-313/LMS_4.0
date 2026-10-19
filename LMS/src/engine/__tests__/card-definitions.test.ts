@@ -163,11 +163,11 @@ describe('Last Man Standing 4.0 — Phase 2: Card Definitions & Deck Registry', 
       // Shield: Play before the question is read
       expect(CARD_DEFINITIONS[CardType.Shield].timingRule).toMatch(/before.*read/i)
 
-      // Extra Time: Play while the timer is running
-      expect(CARD_DEFINITIONS[CardType.ExtraTime].timingRule).toMatch(/timer is running/i)
+      // Extra Time: Play while time runs out
+      expect(CARD_DEFINITIONS[CardType.ExtraTime].timingRule).toMatch(/before your time runs out/i)
 
-      // Interception: When a rival team fails to answer
-      expect(CARD_DEFINITIONS[CardType.Interception].timingRule).toMatch(/rival team fails/i)
+      // Interception: When a rival team answers wrong
+      expect(CARD_DEFINITIONS[CardType.Interception].timingRule).toMatch(/rival team answers wrong/i)
     })
   })
 })
