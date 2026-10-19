@@ -14,6 +14,7 @@
 
 import {
   ActionType,
+  CardType,
   GameEventType,
   GamePhase,
   MemberStatus,
@@ -26,10 +27,16 @@ import type {
   BaseAction,
   GameEvent,
   GameState,
+  CardInstanceId,
   MemberId,
   QuestionId,
   TeamId,
 } from './types'
+import {
+  validateCardProposal,
+  applyConfirmedCardPlay,
+  rejectCardPlay,
+} from './cards'
 import { createEventId, now } from './id-factory'
 import {
   createInitialState,
@@ -143,6 +150,25 @@ export interface ConfirmQualificationAction extends BaseAction {
   readonly type: ActionType.ConfirmQualification
 }
 
+export interface PlayCardAction extends BaseAction {
+  readonly type: ActionType.PlayCard
+  readonly cardType: CardType
+  readonly sourceTeamId: TeamId
+  readonly targetTeamId?: TeamId
+  readonly selectedMemberId?: MemberId
+  readonly secondaryMemberId?: MemberId
+  readonly choice?: string
+  readonly cardInstanceId?: CardInstanceId
+}
+
+export interface RejectCardPlayAction extends BaseAction {
+  readonly type: ActionType.RejectCardPlay
+  readonly cardType: CardType
+  readonly sourceTeamId: TeamId
+  readonly reason: string
+  readonly cardInstanceId?: CardInstanceId
+}
+
 export interface HostOverrideAction extends BaseAction {
   readonly type: ActionType.HostOverride
   readonly description: string
@@ -166,6 +192,8 @@ export type EngineAction =
   | CompleteTurnAction
   | CheckQualificationAction
   | ConfirmQualificationAction
+  | PlayCardAction
+  | RejectCardPlayAction
   | HostOverrideAction
 
 export type EngineResult =
@@ -409,6 +437,19 @@ export function validateAction(
       }
       break
     }
+
+    case ActionType.PlayCard: {
+      const cardVal = validateCardProposal(state, action)
+      for (const err of cardVal.errors) errors.push(err)
+      for (const warn of cardVal.warnings) warnings.push(warn)
+      break
+    }
+
+    case ActionType.RejectCardPlay:
+      if (!action.reason) {
+        errors.push('Rejection reason is required.')
+      }
+      break
 
     case ActionType.HostOverride:
       if (!action.description) {
@@ -916,6 +957,33 @@ export function applyAction(
         warnings: qualResult.policyNote
           ? [...validation.warnings, qualResult.policyNote]
           : validation.warnings,
+      }
+    }
+
+    case ActionType.PlayCard: {
+      const execResult = applyConfirmedCardPlay(state, action, timestamp, nowMs)
+      if (!execResult.success) {
+        return {
+          success: false,
+          state,
+          errors: execResult.errors,
+        }
+      }
+      return {
+        success: true,
+        state: execResult.state,
+        events: execResult.events,
+        warnings: validation.warnings,
+      }
+    }
+
+    case ActionType.RejectCardPlay: {
+      const rejectRes = rejectCardPlay(state, action, action.reason, timestamp)
+      return {
+        success: true,
+        state: rejectRes.state,
+        events: [rejectRes.event],
+        warnings: validation.warnings,
       }
     }
 

@@ -1,14 +1,13 @@
 /**
- * Card Definitions Registry
+ * Card Definitions Registry & Organiser Catalogue
  *
- * Static metadata for all 22 power cards in Last Man Standing 4.0.
- * This file is the single source of truth for card names, tiers,
- * activation windows, and targeting requirements.
+ * Single source of truth for all 22 power cards in Last Man Standing 4.0.
  *
- * IMPORTANT: Activation windows are based on the prompt description.
- * Without the actual rulebook, some assignments are PROVISIONAL
- * and marked with comments. These must be verified against the
- * official rulebook before the event.
+ * ARCHITECTURAL SPECIFICATION:
+ * All 22 power cards are physical cards distributed to teams outside the website.
+ * The website does not maintain or simulate private team card inventories.
+ * This catalogue serves as the general organiser-facing reference showing
+ * card names, tiers, rules, effects, and timing windows.
  */
 
 import {
@@ -23,16 +22,17 @@ import type {
 const W = ActivationWindow
 
 export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
-  // ─── Green Tier 1 ───────────────────────────────────────────────────────
+  // ─── Green Tier 1: Survival Cards ──────────────────────────────────────────
 
   [CardType.PassItOn]: {
     type: CardType.PassItOn,
     tier: CardTier.Green,
     name: 'Pass It On',
     description:
-      'Pass the current question to the next team, which must answer its own question and the passed question.',
-    activationWindows: [W.BeforeQuestion, W.DuringQuestion], // PROVISIONAL: unclear if allowed mid-question
-    requiresTarget: false, // target is implicitly the next team in order
+      'Pass your current question to the next team. They must answer their own question and yours.',
+    timingRule: 'When to play: before your team starts answering.',
+    activationWindows: [W.BeforeQuestion, W.DuringQuestion],
+    requiresTarget: false, // Target is implicitly the next active team in turn rotation
     requiresMemberSelection: false,
   },
 
@@ -40,7 +40,8 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.ExtraTime,
     tier: CardTier.Green,
     name: 'Extra Time',
-    description: 'Add 60 seconds to the current timer.',
+    description: 'Get 60 extra seconds to answer your current question.',
+    timingRule: 'When to play: after the question is read, before your time runs out.',
     activationWindows: [W.DuringQuestion],
     requiresTarget: false,
     requiresMemberSelection: false,
@@ -50,8 +51,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.Shield,
     tier: CardTier.Green,
     name: 'Shield',
-    description: 'A wrong answer does not eliminate a member.',
-    activationWindows: [W.AfterWrongAnswer],
+    description: 'If your team answers this question wrong, no one on your team is eliminated.',
+    timingRule: 'When to play: before the question is read.',
+    activationWindows: [W.BeforeQuestion],
     requiresTarget: false,
     requiresMemberSelection: false,
   },
@@ -60,7 +62,8 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.SkipOne,
     tier: CardTier.Green,
     name: 'Skip One',
-    description: 'Skip the current question without answering or eliminating a member.',
+    description: 'Skip your current question. No one answers it and no one is eliminated.',
+    timingRule: 'When to play: before your team starts answering.',
     activationWindows: [W.BeforeQuestion, W.DuringQuestion],
     requiresTarget: false,
     requiresMemberSelection: false,
@@ -70,9 +73,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.ProtectOne,
     tier: CardTier.Green,
     name: 'Protect One',
-    description:
-      'Choose a teammate who is immune to elimination for the current round.',
-    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn], // PROVISIONAL: timing unclear
+    description: 'Pick one teammate. They cannot be eliminated this round.',
+    timingRule: 'When to play: after a wrong answer, before the wheel spins.',
+    activationWindows: [W.AfterWrongAnswer],
     requiresTarget: false,
     requiresMemberSelection: true,
   },
@@ -82,7 +85,8 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Green,
     name: 'Consultancy',
     description:
-      'Eliminated teammates may verbally assist with one question but remain eliminated.',
+      'For one question, your eliminated teammates can rejoin the discussion and help by voice. They stay eliminated.',
+    timingRule: 'When to play: after the question is read.',
     activationWindows: [W.DuringQuestion],
     requiresTarget: false,
     requiresMemberSelection: false,
@@ -93,10 +97,11 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Green,
     name: 'Sacrifice',
     description:
-      'After a wrong answer, choose an eliminated member instead of using the wheel.',
+      'After a wrong answer, your team chooses which member is eliminated, instead of the wheel deciding.',
+    timingRule: 'When to play: after a wrong answer, before the wheel spins.',
     activationWindows: [W.AfterWrongAnswer],
     requiresTarget: false,
-    requiresMemberSelection: true, // must select which eliminated member to sacrifice
+    requiresMemberSelection: true,
   },
 
   [CardType.DoubleShot]: {
@@ -104,20 +109,22 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Green,
     name: 'Double Shot',
     description:
-      'Answer two questions; at least one correct answer prevents elimination.',
+      'Your team is asked two questions. Get at least one right and no one is eliminated.',
+    timingRule: 'When to play: before the question is read.',
     activationWindows: [W.BeforeQuestion],
     requiresTarget: false,
     requiresMemberSelection: false,
   },
 
-  // ─── Blue Tier 2 ───────────────────────────────────────────────────────
+  // ─── Blue Tier 2: Strategy & Comeback Cards ────────────────────────────────
 
   [CardType.SecondChance]: {
     type: CardType.SecondChance,
     tier: CardTier.Blue,
     name: 'Second Chance',
     description:
-      'After a wrong answer, receive another question; a correct answer prevents elimination.',
+      'After a wrong answer, you get one more question. Answer it right and no one is eliminated.',
+    timingRule: 'When to play: right after your team gives a wrong answer.',
     activationWindows: [W.AfterWrongAnswer],
     requiresTarget: false,
     requiresMemberSelection: false,
@@ -127,8 +134,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.ReviveLight,
     tier: CardTier.Blue,
     name: 'Revive Light',
-    description: 'Revive one eliminated member.',
-    activationWindows: [W.AnyTimeDuringTurn],
+    description: 'Bring back one eliminated teammate of your choice. They rejoin at once.',
+    timingRule: 'When to play: before the next question is asked.',
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: false,
     requiresMemberSelection: true,
   },
@@ -137,10 +145,11 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.TradeTheDead,
     tier: CardTier.Blue,
     name: 'Trade the Dead',
-    description: 'Exchange one active member for one eliminated member.',
-    activationWindows: [W.AnyTimeDuringTurn],
+    description: 'Swap one of your alive members for one of your eliminated members.',
+    timingRule: 'When to play: before your next question.',
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: false,
-    requiresMemberSelection: true, // must select which active + which eliminated
+    requiresMemberSelection: true,
   },
 
   [CardType.Joker]: {
@@ -148,8 +157,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Blue,
     name: 'Joker',
     description:
-      "Exchange the team's Tier 1 green card for a rival team's Tier 3 red card.",
-    activationWindows: [W.AnyTimeDuringTurn], // PROVISIONAL: exact timing unclear
+      "Swap your Tier 1 (green) card for a rival team's Tier 3 (red) card. Wasted if either team no longer holds that card.",
+    timingRule: "When to play: before the rival team's question.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
@@ -159,8 +169,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Blue,
     name: 'Steal Time',
     description:
-      'The chosen rival receives 10 seconds on its next question; the activating team receives 60 extra seconds on its next question.',
-    activationWindows: [W.AnyTimeDuringTurn],
+      'A rival team of your choice gets only 10 seconds on their next question. Your team gets 60 extra seconds on your next question.',
+    timingRule: "When to play: before the rival team's next question.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
@@ -170,8 +181,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Blue,
     name: 'Double or Nothing',
     description:
-      'A selected member answers the next question alone. Correct: revive a teammate. Wrong: lose a member without Shield protection.',
-    activationWindows: [W.BeforeQuestion],
+      'One chosen member answers your next question alone, with no discussion. Right: revive one teammate. Wrong: lose one member, no shield.',
+    timingRule: 'When to play: after the question is read.',
+    activationWindows: [W.DuringQuestion, W.BeforeQuestion],
     requiresTarget: false,
     requiresMemberSelection: true,
   },
@@ -181,7 +193,8 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Blue,
     name: 'Momentum',
     description:
-      'After a correct answer, the next two questions must also be answered correctly in a row to revive one teammate. A wrong answer cancels the effect.',
+      'Play right after a correct answer. If your team then answers its next two questions correctly in a row, revive one teammate. One wrong answer cancels it.',
+    timingRule: 'When to play: right after a correct answer.',
     activationWindows: [W.AfterCorrectAnswer],
     requiresTarget: false,
     requiresMemberSelection: false,
@@ -191,22 +204,24 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.Spy,
     tier: CardTier.Blue,
     name: 'Spy',
-    description: "View a rival's unused cards without another effect.",
-    activationWindows: [W.AnyTimeDuringTurn],
+    description: "Secretly look at one rival team's unused Power Cards. It has no other effect.",
+    timingRule: 'When to play: any time on your turn.',
+    activationWindows: [W.AnyTimeDuringTurn, W.BeforeQuestion, W.DuringQuestion],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
 
-  // ─── Red Tier 3 ────────────────────────────────────────────────────────
+  // ─── Red Tier 3: High Impact Cards ─────────────────────────────────────────
 
   [CardType.Interception]: {
     type: CardType.Interception,
     tier: CardTier.Red,
     name: 'Interception',
     description:
-      'After a rival answers incorrectly, answer the same question. If correct, revive a teammate or shield for the round.',
-    activationWindows: [W.Reactive],
-    requiresTarget: false, // triggered reactively, source is self
+      'When any rival team answers wrong, your team may answer that same question. Right: revive one teammate, or shield your team this round. Wrong: nothing happens, no penalty. Only one team may intercept, and it does not save the team that missed.',
+    timingRule: 'When to play: right after a rival team answers wrong.',
+    activationWindows: [W.Reactive, W.AfterWrongAnswer],
+    requiresTarget: false,
     requiresMemberSelection: false,
   },
 
@@ -214,8 +229,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.TimeBomb,
     tier: CardTier.Red,
     name: 'Time Bomb',
-    description: "Halve a chosen rival's timer on its next question.",
-    activationWindows: [W.AnyTimeDuringTurn],
+    description: "Cut a chosen rival team's timer in half on their next question.",
+    timingRule: "When to play: before that rival team's next question.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
@@ -225,8 +241,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Red,
     name: 'Knock Knock',
     description:
-      'Ask a host-approved technical question to a rival. If the rival misses, the activating team must answer correctly to stay safe.',
-    activationWindows: [W.AnyTimeDuringTurn], // PROVISIONAL: complex multi-step
+      'Ask a tech question of your own (host approved, one clear answer) to a rival team. If they answer right, nothing happens. If they miss it, your team must answer it right to stay safe. If your team also misses, you lose one member.',
+    timingRule: "When to play: before the rival team's question.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
@@ -235,9 +252,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     type: CardType.Blackout,
     tier: CardTier.Red,
     name: 'Blackout',
-    description:
-      'A chosen rival must answer its next question alone without discussion.',
-    activationWindows: [W.AnyTimeDuringTurn],
+    description: 'A chosen rival team must answer their next question alone, with no discussion.',
+    timingRule: "When to play: before that rival team's next question.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
@@ -247,8 +264,9 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Red,
     name: 'Iron Wall',
     description:
-      "The team is immune to other teams' power-card effects for the next two rounds, but not to normal eliminations.",
-    activationWindows: [W.AnyTimeDuringTurn, W.BeforeQuestion],
+      "Your team is immune to all other teams' Power Card effects for the next 2 rounds. It does not stop normal eliminations.",
+    timingRule: 'When to play: before a question, or at the start of your turn.',
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: false,
     requiresMemberSelection: false,
   },
@@ -258,11 +276,19 @@ export const CARD_DEFINITIONS: Readonly<Record<CardType, CardDefinition>> = {
     tier: CardTier.Red,
     name: 'Trick Demm',
     description:
-      'The rival receives a harder question, while the activating team receives an easier question on its next turn.',
-    activationWindows: [W.AnyTimeDuringTurn],
+      'Pick a rival team. Their next question is swapped for a harder one, and your next question becomes an easier one.',
+    timingRule: "When to play: before the rival team's next turn.",
+    activationWindows: [W.BeforeQuestion, W.AnyTimeDuringTurn],
     requiresTarget: true,
     requiresMemberSelection: false,
   },
+}
+
+/**
+ * Returns all 22 card definitions as an organiser-facing catalogue array.
+ */
+export function getCardCatalogue(): CardDefinition[] {
+  return Object.values(CARD_DEFINITIONS)
 }
 
 /**

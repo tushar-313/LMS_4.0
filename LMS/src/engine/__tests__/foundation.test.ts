@@ -100,14 +100,14 @@ describe('Card Definitions', () => {
   })
 
   it('should correctly report activation window validity', () => {
-    // Shield can be played after a wrong answer
-    expect(
-      isValidActivationWindow(CardType.Shield, ActivationWindow.AfterWrongAnswer),
-    ).toBe(true)
-
-    // Shield cannot be played before a question
+    // Shield is played before the question is read (verified by official rulebook)
     expect(
       isValidActivationWindow(CardType.Shield, ActivationWindow.BeforeQuestion),
+    ).toBe(true)
+
+    // Shield cannot be played after a correct answer
+    expect(
+      isValidActivationWindow(CardType.Shield, ActivationWindow.AfterCorrectAnswer),
     ).toBe(false)
 
     // ExtraTime can be played during a question

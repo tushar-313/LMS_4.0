@@ -14,13 +14,8 @@ export * from './constants'
 // ID utilities
 export * from './id-factory'
 
-// Card definitions
-export {
-  CARD_DEFINITIONS,
-  getCardsByTier,
-  getCardDefinition,
-  isValidActivationWindow,
-} from './cards/card-definitions'
+// Power cards subsystem
+export * from './cards'
 
 // State factory
 export * from './state-factory'

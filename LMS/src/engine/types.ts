@@ -154,6 +154,8 @@ export interface CardDefinition {
   readonly tier: CardTier
   readonly name: string
   readonly description: string
+  /** Official timing rule from the rulebook (e.g., 'When to play: before the question is read') */
+  readonly timingRule: string
   /** Which activation windows this card supports */
   readonly activationWindows: readonly ActivationWindow[]
   /** Whether this card targets another team */
@@ -618,6 +620,7 @@ export enum ActionType {
 
   // Cards
   PlayCard = 'play_card',
+  RejectCardPlay = 'reject_card_play',
   ResolveCardEffect = 'resolve_card_effect',
 
   // Host
