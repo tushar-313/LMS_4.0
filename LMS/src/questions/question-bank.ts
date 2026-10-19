@@ -265,8 +265,13 @@ export function deriveUsedQuestionIdsFromState(state: {
 
   // 1. From event history
   for (const event of state.eventHistory) {
-    if ((event.type === 'question_assigned' || event.type === 'second_chance_granted') && event.payload && typeof event.payload.questionId === 'string') {
+    if ((event.type === 'question_assigned' || event.type === 'second_chance_granted' || event.type === 'question_revealed') && event.payload && typeof event.payload.questionId === 'string') {
       ids.add(event.payload.questionId)
+    }
+    if (event.type === 'question_skipped' && event.payload) {
+      if (typeof event.payload.questionId === 'string') ids.add(event.payload.questionId)
+      if (typeof event.payload.skippedQuestionId === 'string') ids.add(event.payload.skippedQuestionId)
+      if (typeof event.payload.secondQuestionId === 'string') ids.add(event.payload.secondQuestionId)
     }
     if (event.type === 'two_questions_displayed' && event.payload && typeof event.payload.secondQuestionId === 'string') {
       ids.add(event.payload.secondQuestionId)

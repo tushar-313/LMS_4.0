@@ -77,8 +77,8 @@ export const TimerDisplay: React.FC<TimerDisplayProps> = ({
 
   const handleSaveDuration = (e: React.FormEvent) => {
     e.preventDefault()
-    const sec = parseInt(customSeconds, 10)
-    if (!isNaN(sec) && sec > 0 && onSetDuration) {
+    const sec = Math.floor(Number(customSeconds))
+    if (!isNaN(sec) && sec >= 1 && sec <= 600 && onSetDuration) {
       onSetDuration(sec)
       setIsEditing(false)
     }

@@ -55,17 +55,26 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
 
   // Check for restored pending selection on mount / turn change
   useEffect(() => {
-    if (gameId && turnNumber > 0) {
+    if (gameId && turnNumber > 0 && activeTeam) {
       const pending = getPendingWheelResult(gameId, turnNumber)
       if (pending) {
-        setSelectedMember(pending)
-        setDisplayedName(pending.name)
+        const stillAlive = activeTeam.members.find(
+          (m) => m.id === pending.id && m.status !== 'eliminated',
+        )
+        if (stillAlive) {
+          setSelectedMember(stillAlive)
+          setDisplayedName(stillAlive.name)
+        } else {
+          clearPendingWheelResult(gameId, turnNumber)
+          setSelectedMember(null)
+          setDisplayedName('')
+        }
       } else {
         setSelectedMember(null)
         setDisplayedName('')
       }
     }
-  }, [gameId, turnNumber])
+  }, [gameId, turnNumber, activeTeam])
 
   if (!activeTeam) {
     return null

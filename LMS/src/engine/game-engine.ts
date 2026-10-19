@@ -306,6 +306,8 @@ export function validateAction(
         errors.push('Cannot display question: no turn is currently active.')
       } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
         errors.push('Cannot display question: current turn is already completed.')
+      } else if (state.currentTurn.questionRevealed) {
+        errors.push('Cannot display question: question is already revealed for this turn.')
       }
       break
 
@@ -316,8 +318,12 @@ export function validateAction(
         errors.push('Cannot display questions: no turn is currently active.')
       } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
         errors.push('Cannot display questions: current turn is already completed.')
+      } else if (state.currentTurn.questionRevealed) {
+        errors.push('Cannot display questions: questions are already revealed for this turn.')
       } else if (!action.secondQuestionId) {
         errors.push('Cannot display two questions: secondQuestionId is required.')
+      } else if (action.secondQuestionId === (action.firstQuestionId ?? state.currentTurn.currentQuestionId)) {
+        errors.push('Cannot display two questions: second question cannot be identical to the first question.')
       }
       break
 
@@ -369,6 +375,8 @@ export function validateAction(
       const durSec = action.durationSeconds ?? (action.durationMs ? action.durationMs / 1000 : 0)
       if (durSec <= 0 || !Number.isFinite(durSec)) {
         errors.push(`Invalid timer duration: ${durSec} seconds. Must be a positive number.`)
+      } else if (durSec > 600) {
+        errors.push(`Invalid timer duration: ${durSec} seconds. Duration cannot exceed 600 seconds (10 minutes).`)
       }
       break
     }

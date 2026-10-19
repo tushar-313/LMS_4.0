@@ -66,6 +66,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   const [activeQuestionTarget, setActiveQuestionTarget] = useState<'q1' | 'q2'>('q1')
   const [customTimerInput, setCustomTimerInput] = useState<string>(String(timerDurationSeconds))
   const [appliedNotice, setAppliedNotice] = useState<boolean>(false)
+  const [timerError, setTimerError] = useState<string | null>(null)
   const [showExplanation, setShowExplanation] = useState<boolean>(false)
 
   useEffect(() => {
@@ -137,6 +138,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={() => {
+                    setTimerError(null)
                     setCustomTimerInput(String(presetSec))
                     if (onSetTimerDuration) onSetTimerDuration(presetSec)
                   }}
@@ -154,8 +156,13 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault()
-                const sec = parseInt(customTimerInput, 10)
-                if (!isNaN(sec) && sec > 0 && onSetTimerDuration) {
+                const sec = Math.floor(Number(customTimerInput))
+                if (isNaN(sec) || sec < 5 || sec > 300) {
+                  setTimerError('Please enter a duration between 5 and 300 seconds.')
+                  return
+                }
+                setTimerError(null)
+                if (onSetTimerDuration) {
                   onSetTimerDuration(sec)
                   setAppliedNotice(true)
                   setTimeout(() => setAppliedNotice(false), 2000)
@@ -172,7 +179,10 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                 min="5"
                 max="300"
                 value={customTimerInput}
-                onChange={(e) => setCustomTimerInput(e.target.value)}
+                onChange={(e) => {
+                  setTimerError(null)
+                  setCustomTimerInput(e.target.value)
+                }}
                 disabled={disabled}
                 className="w-20 px-2.5 py-1 text-sm border border-slate-300 rounded font-semibold text-center focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               />
@@ -189,6 +199,11 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                 </span>
               )}
             </form>
+            {timerError && (
+              <div className="text-xs text-red-600 font-semibold pt-1">
+                ⚠️ {timerError}
+              </div>
+            )}
           </div>
 
           {/* Difficulty selection controls (for quick turn override / tests) */}
