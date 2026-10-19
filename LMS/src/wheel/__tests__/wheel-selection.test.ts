@@ -110,7 +110,7 @@ describe('Wheel Selection', () => {
       expiresAtTurn: 1,
       status: EffectStatus.InProgress,
       data: {
-        kind: 'protect_one',
+        kind: 'protect_one' as const,
         protectedMemberId: protectedMember.id,
       },
     }

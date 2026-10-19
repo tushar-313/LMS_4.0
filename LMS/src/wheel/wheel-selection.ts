@@ -56,7 +56,7 @@ export type WheelRandomSource = () => number
 export function getEligibleMembersForWheel(
   team: Team,
   activeEffects: ActiveEffect[],
-  currentTurnNumber?: number,
+  _currentTurnNumber?: number,
 ): Member[] {
   // Collect member IDs protected by active ProtectOne effects
   const protectedByCardIds = new Set<string>()

@@ -11,16 +11,13 @@ import {
 import {
   createQuestionBankState,
   loadQuestions,
-  getUnusedQuestions,
   getRemainingQuestionCount,
   selectRandomQuestion,
   markQuestionUsed,
-  deriveUsedQuestionIdsFromState,
   syncUsedQuestionsFromGameState,
 } from '../question-bank'
 import { SAMPLE_QUESTIONS_CSV } from '../sample-data'
 import { QuestionDifficulty, QuestionDomain } from '../../engine/types'
-import { createQuestionId } from '../../engine/id-factory'
 
 describe('CSV Parser', () => {
   it('parses valid CSV with exact column order', () => {
