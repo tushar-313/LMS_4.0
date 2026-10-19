@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Last Man Standing 4.0" width="100%"/>
+<img src="src/assets/banner.svg" alt="Last Man Standing 4.0" width="100%"/>
 
 <br/>
 
@@ -153,7 +153,7 @@ flowchart TD
 Every question follows the same loop. The application selects, verifies and records. The organiser presents, decides and confirms.
 
 <div align="center">
-  <img src="assets/workflow.svg" alt="The eight steps of one turn: select question, start the timer, record answer, verify, review action, spin the wheel, confirm outcome, update state" width="100%"/>
+  <img src="src/assets/workflow.svg" alt="The eight steps of one turn: select question, start the timer, record answer, verify, review action, spin the wheel, confirm outcome, update state" width="100%"/>
 </div>
 
 ### Who does what during a turn
