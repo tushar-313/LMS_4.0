@@ -14,10 +14,11 @@
  * - Phase Transition: Moves GamePhase to Intermission (ready for Tiles round).
  */
 
-import { GameEventType, GamePhase, TeamStatus } from './types'
+import { GameEventType, GamePhase, TeamStatus, TurnPhase } from './types'
 import type { GameEvent, GameState, Team, Timestamp } from './types'
 import { createEventId, now } from './id-factory'
 import { isTeamAlive } from './elimination'
+import { stopTimer } from './timer-engine'
 
 export interface QualificationResult {
   readonly qualifies: boolean
@@ -114,6 +115,29 @@ export function checkQualification(
     return team
   })
 
+  // If a turn was active and not completed, record its conclusion in event history
+  if (state.currentTurn && state.currentTurn.phase !== TurnPhase.TurnComplete) {
+    const turn = state.currentTurn
+    const activeTeam = state.teams.find((t) => t.id === turn.activeTeamId)
+    const teamName = activeTeam?.name ?? turn.activeTeamId
+    const turnCompleteEvent: GameEvent = {
+      id: createEventId(),
+      timestamp,
+      turnNumber: turn.turnNumber,
+      type: GameEventType.TurnCompleted,
+      payload: {
+        turnNumber: turn.turnNumber,
+        teamId: turn.activeTeamId,
+        teamName,
+        reason: 'Concluded upon Round 1 qualification',
+        judgment: turn.answerJudgment,
+        questionId: turn.currentQuestionId,
+      },
+      description: `Turn ${turn.turnNumber} (${teamName}) concluded upon qualification of final 5 teams.`,
+    }
+    events.push(turnCompleteEvent)
+  }
+
   // Generate TeamQualified event for each qualifying team
   for (const team of aliveTeams) {
     const qualifiedEvent: GameEvent = {
@@ -150,9 +174,18 @@ export function checkQualification(
 
   const qualifyingTeams = newTeams.filter((t) => qualifyingTeamIds.has(t.id))
 
+  const updatedCurrentTurn = state.currentTurn
+    ? {
+        ...state.currentTurn,
+        phase: TurnPhase.TurnComplete,
+        timer: stopTimer(state.currentTurn.timer),
+      }
+    : null
+
   const newState: GameState = {
     ...state,
     phase: GamePhase.Intermission,
+    currentTurn: updatedCurrentTurn,
     teams: newTeams,
     eventHistory: [...state.eventHistory, ...events],
   }

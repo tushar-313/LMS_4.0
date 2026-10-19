@@ -18,6 +18,7 @@ import {
   GamePhase,
   MemberStatus,
   TeamStatus,
+  TimerStatus,
   TurnPhase,
 } from './types'
 import type {
@@ -37,6 +38,7 @@ import {
 import {
   eliminateMember,
   findMemberAndTeam,
+  isTeamAlive,
   protectMember,
   reviveMember,
 } from './elimination'
@@ -44,15 +46,20 @@ import {
   assignQuestionToTurn,
   completeTurn,
   findNextEligibleTeam,
+  isValidPhaseTransition,
   startTurn,
   updateTurnPhase,
 } from './turn-manager'
 import {
+  expireTimer,
   pauseTimer,
   resumeTimer,
   startTimer,
 } from './timer-engine'
-import { checkQualification } from './qualification'
+import {
+  checkQualification,
+  getEligibleAliveTeams,
+} from './qualification'
 
 // ─── Strongly Typed Actions ──────────────────────────────────────────────────
 
@@ -87,6 +94,11 @@ export interface PauseTimerAction extends BaseAction {
 
 export interface ResumeTimerAction extends BaseAction {
   readonly type: ActionType.ResumeTimer
+  readonly nowMs?: number
+}
+
+export interface ExpireTimerAction extends BaseAction {
+  readonly type: ActionType.ExpireTimer
   readonly nowMs?: number
 }
 
@@ -127,6 +139,10 @@ export interface CheckQualificationAction extends BaseAction {
   readonly type: ActionType.CheckQualification
 }
 
+export interface ConfirmQualificationAction extends BaseAction {
+  readonly type: ActionType.ConfirmQualification
+}
+
 export interface HostOverrideAction extends BaseAction {
   readonly type: ActionType.HostOverride
   readonly description: string
@@ -141,6 +157,7 @@ export type EngineAction =
   | StartTimerAction
   | PauseTimerAction
   | ResumeTimerAction
+  | ExpireTimerAction
   | SubmitAnswerAction
   | JudgeAnswerAction
   | EliminateMemberAction
@@ -148,6 +165,7 @@ export type EngineAction =
   | ProtectMemberAction
   | CompleteTurnAction
   | CheckQualificationAction
+  | ConfirmQualificationAction
   | HostOverrideAction
 
 export type EngineResult =
@@ -196,12 +214,17 @@ export function validateAction(
       if (state.phase !== GamePhase.Round1) {
         errors.push(`Cannot start turn in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
       }
+      if (state.currentTurn && state.currentTurn.phase !== TurnPhase.TurnComplete) {
+        errors.push(
+          `Cannot start a new turn: Turn ${state.currentTurn.turnNumber} is currently in progress (${state.currentTurn.phase}). Complete the active turn first.`,
+        )
+      }
       if (action.teamId) {
         const team = state.teams.find((t) => t.id === action.teamId)
         if (!team) {
           errors.push(`Team with ID "${action.teamId}" does not exist.`)
-        } else if (team.status !== TeamStatus.Active) {
-          errors.push(`Team "${team.name}" is not active (status: ${team.status}).`)
+        } else if (team.status !== TeamStatus.Active || !isTeamAlive(team)) {
+          errors.push(`Team "${team.name}" is not eligible to take a turn.`)
         }
       } else {
         const next = findNextEligibleTeam(state)
@@ -213,41 +236,117 @@ export function validateAction(
     }
 
     case ActionType.AssignQuestion:
-      if (!state.currentTurn) {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot assign question in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
         errors.push('Cannot assign question: no turn is currently active.')
       } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
         errors.push('Cannot assign question: current turn is already completed.')
+      } else if (
+        state.currentTurn.phase !== TurnPhase.PreQuestion &&
+        state.currentTurn.phase !== TurnPhase.QuestionActive
+      ) {
+        errors.push(
+          `Cannot assign question: turn must be in "${TurnPhase.PreQuestion}" or "${TurnPhase.QuestionActive}" (current phase: "${state.currentTurn.phase}").`,
+        )
       }
       break
 
     case ActionType.StartTimer:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot start timer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot start timer: no turn is currently active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot start timer: current turn is already completed.')
+      } else if (state.currentTurn.timer.status === TimerStatus.Running) {
+        errors.push('Cannot start timer: timer is already running.')
+      }
+      break
+
     case ActionType.PauseTimer:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot pause timer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot pause timer: no turn is currently active.')
+      } else if (state.currentTurn.timer.status !== TimerStatus.Running) {
+        errors.push(
+          `Cannot pause timer: timer is not running (current status: "${state.currentTurn.timer.status}").`,
+        )
+      }
+      break
+
     case ActionType.ResumeTimer:
-      if (!state.currentTurn) {
-        errors.push(`Cannot ${action.type}: no turn is currently active.`)
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot resume timer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot resume timer: no turn is currently active.')
+      } else if (state.currentTurn.timer.status !== TimerStatus.Paused) {
+        errors.push(
+          `Cannot resume timer: timer is not paused (current status: "${state.currentTurn.timer.status}").`,
+        )
+      }
+      break
+
+    case ActionType.ExpireTimer:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot expire timer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot expire timer: no turn is currently active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot expire timer: current turn is already completed.')
+      } else if (state.currentTurn.timer.status === TimerStatus.Expired) {
+        errors.push('Cannot expire timer: timer is already expired.')
       }
       break
 
     case ActionType.SubmitAnswer:
-      if (!state.currentTurn) {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot submit answer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
         errors.push('Cannot submit answer: no turn is currently active.')
       } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
         errors.push('Cannot submit answer: turn is already completed.')
+      } else if (state.currentTurn.currentQuestionId === null) {
+        errors.push('Cannot submit answer: no question has been assigned to this turn.')
+      } else if (
+        state.currentTurn.phase !== TurnPhase.QuestionActive &&
+        state.currentTurn.phase !== TurnPhase.TimerExpired
+      ) {
+        errors.push(
+          `Cannot submit answer: turn must be in "${TurnPhase.QuestionActive}" or "${TurnPhase.TimerExpired}" (current phase: "${state.currentTurn.phase}").`,
+        )
       }
       break
 
     case ActionType.JudgeAnswer:
-      if (!state.currentTurn) {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot judge answer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
         errors.push('Cannot judge answer: no turn is currently active.')
       } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
         errors.push('Cannot judge answer: turn is already completed.')
+      } else if (
+        !isValidPhaseTransition(
+          state.currentTurn.phase,
+          action.isCorrect ? TurnPhase.AnswerCorrect : TurnPhase.AnswerWrong,
+        )
+      ) {
+        errors.push(
+          `Cannot judge answer: current phase "${state.currentTurn.phase}" does not allow transition to "${action.isCorrect ? TurnPhase.AnswerCorrect : TurnPhase.AnswerWrong}".`,
+        )
       }
       break
 
     case ActionType.EliminateMember: {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot eliminate member in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      }
       const found = findMemberAndTeam(state, action.memberId)
       if (!found) {
         errors.push(`Member with ID "${action.memberId}" does not exist.`)
+      } else if (found.team.status === TeamStatus.Qualified) {
+        errors.push(`Cannot eliminate member from team "${found.team.name}" which has already qualified.`)
       } else if (found.member.status === MemberStatus.Eliminated) {
         errors.push(
           `Member "${found.member.name}" is already eliminated. Duplicate elimination rejected.`,
@@ -259,6 +358,9 @@ export function validateAction(
     }
 
     case ActionType.ReviveMember: {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot revive member in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      }
       const found = findMemberAndTeam(state, action.memberId)
       if (!found) {
         errors.push(`Member with ID "${action.memberId}" does not exist.`)
@@ -271,6 +373,9 @@ export function validateAction(
     }
 
     case ActionType.ProtectMember: {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot protect member in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      }
       const found = findMemberAndTeam(state, action.memberId)
       if (!found) {
         errors.push(`Member with ID "${action.memberId}" does not exist.`)
@@ -283,12 +388,27 @@ export function validateAction(
     case ActionType.CompleteTurn:
       if (!state.currentTurn) {
         errors.push('Cannot complete turn: no turn is active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot complete turn: current turn is already completed.')
       }
       break
 
     case ActionType.CheckQualification:
-      // Always allowed
+      // Status inspection: always allowed
       break
+
+    case ActionType.ConfirmQualification: {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot confirm qualification in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      }
+      const aliveTeams = getEligibleAliveTeams(state)
+      if (aliveTeams.length > state.qualificationTarget) {
+        errors.push(
+          `Cannot confirm qualification: ${aliveTeams.length} alive teams remain (threshold is ${state.qualificationTarget}).`,
+        )
+      }
+      break
+    }
 
     case ActionType.HostOverride:
       if (!action.description) {
@@ -536,6 +656,50 @@ export function applyAction(
       }
     }
 
+    case ActionType.ExpireTimer: {
+      if (!state.currentTurn) {
+        return { success: false, state, errors: ['No active turn'] }
+      }
+
+      const turn = state.currentTurn
+      const newTimer = expireTimer(turn.timer)
+
+      // Transition turn phase to TimerExpired if in QuestionActive
+      const targetPhase =
+        turn.phase === TurnPhase.QuestionActive
+          ? TurnPhase.TimerExpired
+          : turn.phase
+
+      const event: GameEvent = {
+        id: createEventId(),
+        timestamp,
+        turnNumber: turn.turnNumber,
+        type: GameEventType.TimerExpired,
+        payload: {
+          turnNumber: turn.turnNumber,
+          teamId: turn.activeTeamId,
+        },
+        description: `Timer expired for Turn ${turn.turnNumber}. Awaiting host judgment.`,
+      }
+
+      const newState: GameState = {
+        ...state,
+        currentTurn: {
+          ...turn,
+          timer: newTimer,
+          phase: targetPhase,
+        },
+        eventHistory: [...state.eventHistory, event],
+      }
+
+      return {
+        success: true,
+        state: newState,
+        events: [event],
+        warnings: validation.warnings,
+      }
+    }
+
     case ActionType.SubmitAnswer: {
       if (!state.currentTurn) {
         return { success: false, state, errors: ['No active turn'] }
@@ -645,27 +809,17 @@ export function applyAction(
       let nextState = elimResult.state
       const events = [...elimResult.events]
 
-      // If current turn was in AnswerWrong or EliminationPending, move towards completion
+      // If current turn was in AnswerWrong, transition to EliminationPending
       if (nextState.currentTurn) {
-        if (
-          nextState.currentTurn.phase === TurnPhase.AnswerWrong ||
-          nextState.currentTurn.phase === TurnPhase.EliminationPending
-        ) {
+        if (nextState.currentTurn.phase === TurnPhase.AnswerWrong) {
           nextState = {
             ...nextState,
             currentTurn: {
               ...nextState.currentTurn,
-              phase: TurnPhase.TurnComplete,
+              phase: TurnPhase.EliminationPending,
             },
           }
         }
-      }
-
-      // Automatically evaluate qualification after team state changes
-      const qualResult = checkQualification(nextState, timestamp)
-      if (qualResult.qualifies && !qualResult.alreadyQualified) {
-        nextState = qualResult.state
-        events.push(...qualResult.events)
       }
 
       return {
@@ -730,25 +884,30 @@ export function applyAction(
         return { success: false, state, errors: [result.error] }
       }
 
-      let nextState = result.state
-      const events = [...result.events]
-
-      // Check qualification at turn completion
-      const qualResult = checkQualification(nextState, timestamp)
-      if (qualResult.qualifies && !qualResult.alreadyQualified) {
-        nextState = qualResult.state
-        events.push(...qualResult.events)
-      }
-
       return {
         success: true,
-        state: nextState,
-        events,
+        state: result.state,
+        events: result.events,
         warnings: validation.warnings,
       }
     }
 
     case ActionType.CheckQualification: {
+      const aliveTeams = getEligibleAliveTeams(state)
+      const target = state.qualificationTarget
+      const isEligible = aliveTeams.length <= target
+      const note = isEligible
+        ? `Qualification ready: ${aliveTeams.length} surviving teams eligible for final 5. Awaiting organiser confirmation.`
+        : `Qualification not reached: ${aliveTeams.length} alive teams remain (threshold: ${target}).`
+      return {
+        success: true,
+        state,
+        events: [],
+        warnings: [note],
+      }
+    }
+
+    case ActionType.ConfirmQualification: {
       const qualResult = checkQualification(state, timestamp)
       return {
         success: true,

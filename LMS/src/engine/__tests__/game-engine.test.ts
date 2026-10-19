@@ -226,7 +226,27 @@ describe('Game Engine (Central Dispatcher & Validator)', () => {
       state = result.state
 
       // Exactly 5 teams now remain! (Teams 2, 3, 4, 5, 6)
-      // Engine should have automatically triggered qualification and transitioned phase!
+      // Manual Organiser Control Policy: Engine does NOT automatically advance round or qualify teams!
+      expect(state.phase).toBe(GamePhase.Round1)
+
+      // Organiser checks qualification status
+      const checkRes = applyAction(state, {
+        type: ActionType.CheckQualification,
+        timestamp: new Date().toISOString(),
+      })
+      expect(checkRes.success).toBe(true)
+      if (!checkRes.success) return
+      expect(checkRes.warnings[0]).toMatch(/Qualification ready/)
+
+      // Organiser explicitly confirms qualification
+      result = applyAction(state, {
+        type: ActionType.ConfirmQualification,
+        timestamp: new Date().toISOString(),
+      })
+      expect(result.success).toBe(true)
+      if (!result.success) return
+      state = result.state
+
       expect(state.phase).toBe(GamePhase.Intermission)
 
       const qualifiedTeams = state.teams.filter((t) => t.status === TeamStatus.Qualified)

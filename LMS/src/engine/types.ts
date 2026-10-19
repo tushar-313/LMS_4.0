@@ -603,6 +603,7 @@ export enum ActionType {
   StartTimer = 'start_timer',
   PauseTimer = 'pause_timer',
   ResumeTimer = 'resume_timer',
+  ExpireTimer = 'expire_timer',
   SubmitAnswer = 'submit_answer',
   JudgeAnswer = 'judge_answer',
   CompleteTurn = 'complete_turn',
@@ -613,6 +614,7 @@ export enum ActionType {
   ReviveMember = 'revive_member',
   ProtectMember = 'protect_member',
   CheckQualification = 'check_qualification',
+  ConfirmQualification = 'confirm_qualification',
 
   // Cards
   PlayCard = 'play_card',
