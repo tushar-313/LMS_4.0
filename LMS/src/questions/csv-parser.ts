@@ -163,10 +163,11 @@ export function parseQuestionCSV(csvContent: string): CSVParseResult {
 
   // Parse and validate header
   const headerFields = parseCSVLine(lines[0]!)
-  const headerNormalized = headerFields.map((h) => h.toLowerCase().trim())
+  const headerNormalized = headerFields.map((h) => h.toLowerCase().trim().replace(/^\ufeff/, ''))
   const expectedNormalized = EXPECTED_HEADERS.map((h) => h.toLowerCase())
 
   // Check that headers match (order matters)
+  const VALID_FIRST_COL = ['name', 'sr no', 'sr. no', 'srno', 'sr_no', 'id', '#']
   let headersValid = true
   if (headerFields.length !== EXPECTED_COLUMN_COUNT) {
     errors.push({
@@ -177,7 +178,16 @@ export function parseQuestionCSV(csvContent: string): CSVParseResult {
     headersValid = false
   } else {
     for (let i = 0; i < EXPECTED_COLUMN_COUNT; i++) {
-      if (headerNormalized[i] !== expectedNormalized[i]) {
+      if (i === 0) {
+        if (!VALID_FIRST_COL.includes(headerNormalized[0]!)) {
+          errors.push({
+            row: 1,
+            message: `Column 1 header should be "Name" or "Sr No" but found "${headerFields[0]}".`,
+            rawContent: lines[0],
+          })
+          headersValid = false
+        }
+      } else if (headerNormalized[i] !== expectedNormalized[i]) {
         errors.push({
           row: 1,
           message: `Column ${i + 1} header should be "${EXPECTED_HEADERS[i]}" but found "${headerFields[i]}".`,

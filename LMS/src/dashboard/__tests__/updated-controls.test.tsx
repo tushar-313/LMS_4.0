@@ -20,7 +20,7 @@ import { createInitialState } from '../../engine/state-factory'
 import { GameSessionManager } from '../../persistence/session-manager'
 import { loadQuestions } from '../../questions/question-bank'
 import { parseQuestionCSV } from '../../questions/csv-parser'
-import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
 
 const bank = loadQuestions(parseQuestionCSV(testingQuestionBankCSV).questions)
 const sampleQuestion = bank.questions[0]!
@@ -54,13 +54,15 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
     // Check difficulty options are visible
     expect(screen.getByText(/Difficulty for this Turn:/i)).toBeDefined()
     const easyBtn = screen.getByRole('button', { name: /Easy/i })
+    const mediumBtn = screen.getByRole('button', { name: /Medium/i })
     const hardBtn = screen.getByRole('button', { name: /Hard/i })
     expect(easyBtn).toBeDefined()
+    expect(mediumBtn).toBeDefined()
     expect(hardBtn).toBeDefined()
 
-    // Clicking Easy difficulty calls onSelectDifficulty
-    fireEvent.click(easyBtn)
-    expect(onSelectDifficulty).toHaveBeenCalledWith('easy')
+    // Clicking Medium difficulty calls onSelectDifficulty
+    fireEvent.click(mediumBtn)
+    expect(onSelectDifficulty).toHaveBeenCalledWith('medium')
   })
 
   it('renders Second Chance button when turnPhase is AnswerWrong and secondChance is unused', () => {

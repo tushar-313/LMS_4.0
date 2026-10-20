@@ -19,7 +19,8 @@ import {
   syncUsedQuestionsFromGameState,
 } from '../question-bank'
 import { QuestionDifficulty, QuestionDomain } from '../../engine/types'
-import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
+import combinedQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import { loadBundledQuestionBank } from '../bundled-question-bank'
 
 describe('CSV Parser', () => {
   it('parses valid CSV with exact column order', () => {
@@ -102,44 +103,51 @@ Q1,InvalidDomain,SuperHard,Q,A,B,C,D,A,Exp`
     expect(id1).not.toBe(id3)
   })
 
-  it('successfully parses LMS_4.0_Testing_Question_Bank.csv', () => {
-    const res = parseQuestionCSV(testingQuestionBankCSV)
+
+  it('successfully parses LMS_4.0_Combined_Question_Bank.csv (final competition bank)', () => {
+    const res = parseQuestionCSV(combinedQuestionBankCSV)
     expect(res.success).toBe(true)
-    expect(res.validRows).toBe(25)
+    expect(res.validRows).toBe(390)
     expect(res.errors).toHaveLength(0)
 
     // Verify first and last question
-    expect(res.questions[0]!.name).toBe('AI Test 01')
-    expect(res.questions[0]!.domain).toBe(QuestionDomain.AIML)
-    expect(res.questions[0]!.correctAnswer).toBe('Supervised learning')
+    expect(res.questions[0]!.name).toBe('1')
+    expect(res.questions[0]!.domain).toBe(QuestionDomain.CPDSA)
+    expect(res.questions[0]!.difficulty).toBe(QuestionDifficulty.Easy)
+    expect(res.questions[0]!.correctAnswer).toBe('O(log n)')
 
-    expect(res.questions[24]!.name).toBe('Trivia Test 05')
-    expect(res.questions[24]!.domain).toBe(QuestionDomain.TechTrivia)
+    expect(res.questions[389]!.name).toBe('390')
+    expect(res.questions[389]!.domain).toBe(QuestionDomain.Web3)
+  })
+
+  it('loads bundled question bank with all 390 final questions', () => {
+    const bank = loadBundledQuestionBank()
+    expect(getRemainingQuestionCount(bank)).toBe(390)
   })
 })
 
 describe('Question Bank Manager', () => {
   it('selects uniformly across all unused questions without domain/difficulty filtering', () => {
-    const parseRes = parseQuestionCSV(testingQuestionBankCSV)
+    const parseRes = parseQuestionCSV(combinedQuestionBankCSV)
     const bank = loadQuestions(parseRes.questions)
-    expect(getRemainingQuestionCount(bank)).toBe(25)
+    expect(getRemainingQuestionCount(bank)).toBe(390)
 
     // Using controlled random sources
     const pickFirst = selectRandomQuestion(bank, () => 0)
     expect(pickFirst.success).toBe(true)
     if (pickFirst.success) {
-      expect(pickFirst.question.name).toBe('AI Test 01')
+      expect(pickFirst.question.name).toBe('1')
     }
 
     const pickLast = selectRandomQuestion(bank, () => 0.999)
     expect(pickLast.success).toBe(true)
     if (pickLast.success) {
-      expect(pickLast.question.name).toBe('Trivia Test 05')
+      expect(pickLast.question.name).toBe('390')
     }
   })
 
   it('prevents question repeats within a game', () => {
-    const parseRes = parseQuestionCSV(testingQuestionBankCSV)
+    const parseRes = parseQuestionCSV(combinedQuestionBankCSV)
     let bank = loadQuestions(parseRes.questions.slice(0, 3)) // 3 questions
     expect(getRemainingQuestionCount(bank)).toBe(3)
 
@@ -185,7 +193,7 @@ describe('Question Bank Manager', () => {
   })
 
   it('syncs used question IDs across state recovery', () => {
-    const parseRes = parseQuestionCSV(testingQuestionBankCSV)
+    const parseRes = parseQuestionCSV(combinedQuestionBankCSV)
     const bank = loadQuestions(parseRes.questions)
     const q1 = parseRes.questions[0]!
     const q2 = parseRes.questions[1]!
@@ -206,6 +214,6 @@ describe('Question Bank Manager', () => {
     const syncedBank = syncUsedQuestionsFromGameState(bank, dummyState)
     expect(syncedBank.usedQuestionIds).toContain(q1.id)
     expect(syncedBank.usedQuestionIds).toContain(q2.id)
-    expect(getRemainingQuestionCount(syncedBank)).toBe(23)
+    expect(getRemainingQuestionCount(syncedBank)).toBe(388)
   })
 })

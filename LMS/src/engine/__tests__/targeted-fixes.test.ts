@@ -23,7 +23,7 @@ import { createInitialState } from '../state-factory'
 import { applyAction } from '../game-engine'
 import { parseQuestionCSV } from '../../questions/csv-parser'
 import { loadQuestions, selectRandomQuestion } from '../../questions/question-bank'
-import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
 import { spinWheel } from '../../wheel/wheel-selection'
 
 describe('Manual Controls & Core Flow Verification', () => {

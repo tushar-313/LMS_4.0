@@ -110,16 +110,6 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             Click below when the team is ready to begin.
           </p>
 
-          {/* Global Question Filters Badge */}
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs flex flex-wrap items-center justify-center gap-3">
-            <span className="font-semibold text-slate-500">Active Global Filters:</span>
-            <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-800 font-bold rounded-md uppercase">
-              Domain: {activeDomain || 'all'}
-            </span>
-            <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-800 font-bold rounded-md uppercase">
-              Difficulty: {activeDifficulty || 'all'}
-            </span>
-          </div>
 
           {/* Timer Duration Configuration for Current Question */}
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-left">
@@ -206,36 +196,6 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             )}
           </div>
 
-          {/* Difficulty selection controls (for quick turn override / tests) */}
-          {difficultyCounts && (
-            <div className="pt-1 flex flex-col items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500">
-                Difficulty for this Turn:
-              </span>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {(['all', 'easy', 'hard'] as const).map((diff) => {
-                  const isSelected = selectedDifficulty === diff
-                  const count = diff === 'all' ? difficultyCounts.all : difficultyCounts[diff] ?? 0
-                  return (
-                    <button
-                      key={diff}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onSelectDifficulty && onSelectDifficulty(diff)}
-                      className={`px-3.5 py-1 text-xs font-bold rounded-full border transition-all ${
-                        isSelected
-                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm ring-2 ring-indigo-300'
-                          : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                      }`}
-                    >
-                      {diff === 'all' ? 'Any (Auto)' : diff.charAt(0).toUpperCase() + diff.slice(1)}
-                      {count !== null && count !== undefined ? ` (${count})` : ''}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
 
           <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -488,22 +448,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
           </div>
 
           {activeAnswer && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-              <div className="flex items-center justify-between text-xs font-bold uppercase">
-                <span>Selected Answer: &quot;{activeAnswer}&quot;</span>
-                <span
-                  className={`px-2 py-0.5 rounded ${
-                    isMatch ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                  }`}
-                >
-                  {isMatch ? 'Matches Question Bank' : 'Does Not Match Question Bank'}
-                </span>
-              </div>
-
-              <div className="text-xs text-slate-600">
-                <strong>Expected Answer:</strong> <span className="font-semibold text-emerald-700">{targetQuestion.correctAnswer}</span>
-              </div>
-
+            <div className="pt-2">
               <button
                 type="button"
                 disabled={disabled || !canLock}

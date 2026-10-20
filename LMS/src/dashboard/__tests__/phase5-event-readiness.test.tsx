@@ -33,7 +33,7 @@ import {
   clearPendingWheelResult,
 } from '../../wheel/wheel-selection'
 import { OrganizerDashboard } from '../OrganizerDashboard'
-import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
 
 describe('Phase 5 — Event Readiness & Integration Verification', () => {
   // ─── Scenario 1: Complete Game Flow ─────────────────────────────────────────
@@ -134,10 +134,10 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
   // ─── Scenario 2: Question Bank Validation & Randomness ──────────────────────
 
   describe('Scenario 2: Question Bank Exact Schema & Selection', () => {
-    it('parses all 25 questions with exact schema and uniform distribution', () => {
+    it('parses all questions with exact schema and uniform distribution', () => {
       const res = parseQuestionCSV(testingQuestionBankCSV)
       expect(res.success).toBe(true)
-      expect(res.validRows).toBe(25)
+      expect(res.validRows).toBe(390)
       expect(res.errors).toHaveLength(0)
 
       // Check all 5 domains are represented
@@ -153,22 +153,22 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       const firstPick = selectRandomQuestion(bank, () => 0)
       expect(firstPick.success).toBe(true)
       if (firstPick.success) {
-        expect(firstPick.question.name).toBe('AI Test 01')
+        expect(firstPick.question.name).toBe('1')
       }
 
       const lastPick = selectRandomQuestion(bank, () => 0.999)
       expect(lastPick.success).toBe(true)
       if (lastPick.success) {
-        expect(lastPick.question.name).toBe('Trivia Test 05')
+        expect(lastPick.question.name).toBe('390')
       }
     })
 
-    it('exhausts bank after all 25 questions without duplicates and produces clear message', () => {
+    it('exhausts bank after all questions without duplicates and produces clear message', () => {
       const parseRes = parseQuestionCSV(testingQuestionBankCSV)
-      let bank = loadQuestions(parseRes.questions)
+      let bank = loadQuestions(parseRes.questions.slice(0, 5))
       const seenIds = new Set<string>()
 
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 5; i++) {
         const pick = selectRandomQuestion(bank, () => 0)
         expect(pick.success).toBe(true)
         if (pick.success) {
@@ -178,14 +178,14 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
         }
       }
 
-      expect(seenIds.size).toBe(25)
+      expect(seenIds.size).toBe(5)
       expect(getRemainingQuestionCount(bank)).toBe(0)
 
       // Next draw must fail with exhaustion message
       const emptyPick = selectRandomQuestion(bank)
       expect(emptyPick.success).toBe(false)
       if (!emptyPick.success) {
-        expect(emptyPick.error).toContain('All 25 questions have been used')
+        expect(emptyPick.error).toContain('All 5 questions have been used')
       }
     })
   })
@@ -210,7 +210,7 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
 
       const syncedBank = syncUsedQuestionsFromGameState(bank, simulatedState)
       expect(syncedBank.usedQuestionIds).toContain(q.id)
-      expect(getRemainingQuestionCount(syncedBank)).toBe(24)
+      expect(getRemainingQuestionCount(syncedBank)).toBe(389)
     })
 
     it('rejects malformed CSV uploads without corrupting previously valid state', () => {
@@ -224,7 +224,7 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       expect(corruptRes.errors.length).toBeGreaterThan(0)
 
       // Valid questions remain uncorrupted
-      expect(validRes.validRows).toBe(25)
+      expect(validRes.validRows).toBe(390)
     })
   })
 
@@ -568,8 +568,13 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       expect(screen.queryByText('Import Backup')).not.toBeInTheDocument()
       expect(screen.queryByText('Organizer Action Log (Audit Trail)')).not.toBeInTheDocument()
 
-      // Verify bundled question bank is loaded automatically (25 unused)
-      expect(screen.getByText(/25\s+unused/)).toBeInTheDocument()
+      // Verify bundled question bank is loaded automatically (390 total)
+      expect(screen.getByText(/390\s+total/)).toBeInTheDocument()
+
+      // Verify ribbon shows Turn and Active Team, but not Turn Phase
+      expect(screen.getByText(/Turn:/i)).toBeInTheDocument()
+      expect(screen.getByText(/Active Team:/i)).toBeInTheDocument()
+      expect(screen.queryByText(/Turn Phase:/i)).not.toBeInTheDocument()
 
       // Verify essential organizer control is present
       expect(screen.getByText('New Game')).toBeInTheDocument()

@@ -26,7 +26,7 @@ import {
   getFilterCounts,
 } from '../../questions/question-bank'
 import { parseQuestionCSV } from '../../questions/csv-parser'
-import testingQuestionBankCSV from '../../../LMS_4.0_Testing_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
 
 afterEach(() => {
   cleanup()
