@@ -122,10 +122,6 @@ export const OrganizerDashboard: React.FC = () => {
         setRevision(res.revision)
         setDetectedSavedGame(null)
         setSaveStatus(`Saved (Rev ${res.revision})`)
-        setNotification({
-          type: 'success',
-          message: 'Initialized fresh 20-team game session (Round 1 ready).',
-        })
       }
     } catch (err) {
       setNotification({
@@ -400,11 +396,6 @@ export const OrganizerDashboard: React.FC = () => {
     })
 
     if (success) {
-      setNotification({
-        type: 'info',
-        message: `Global settings updated: Domain [${domain.toUpperCase()}] • Difficulty [${difficulty.toUpperCase()}].`,
-      })
-
       // If question hasn't been displayed yet, re-assign a matching question for this turn
       if (currentTurn && currentTurn.phase === TurnPhase.PreQuestion && !currentTurn.questionRevealed) {
         const filter = { domain, difficulty }
@@ -586,9 +577,6 @@ export const OrganizerDashboard: React.FC = () => {
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
               <span>Last Man Standing 4.0</span>
-              <span className="text-xs px-2 py-0.5 rounded font-bold uppercase bg-indigo-100 text-indigo-800">
-                Organizer Dashboard
-              </span>
             </h1>
             <p className="text-xs text-slate-500">
               Elevate • TantraFiesta &apos;26 • IIIT Nagpur
@@ -697,20 +685,10 @@ export const OrganizerDashboard: React.FC = () => {
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
-        {/* Notification Alert */}
-        {notification && (
-          <div
-            className={`p-4 rounded-lg border text-sm flex items-center justify-between ${
-              notification.type === 'error'
-                ? 'bg-red-50 border-red-300 text-red-800'
-                : notification.type === 'warning'
-                ? 'bg-amber-50 border-amber-300 text-amber-800'
-                : notification.type === 'success'
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                : 'bg-indigo-50 border-indigo-300 text-indigo-800'
-            }`}
-          >
-            <span>{notification.message}</span>
+        {/* Error Alert */}
+        {notification && notification.type === 'error' && (
+          <div className="p-3.5 rounded-lg border text-xs flex items-center justify-between bg-red-50 border-red-300 text-red-800">
+            <span>⚠️ {notification.message}</span>
             <button
               type="button"
               onClick={() => setNotification(null)}

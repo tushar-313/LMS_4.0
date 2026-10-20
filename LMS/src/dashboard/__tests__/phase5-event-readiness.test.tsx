@@ -558,9 +558,9 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
     it('renders OrganizerDashboard without unwanted controls and with bundled question bank loaded', async () => {
       render(<OrganizerDashboard />)
 
-      // Verify header title and role badge
+      // Verify header title and that organizer dashboard badge is removed
       expect(await screen.findByText('Last Man Standing 4.0')).toBeInTheDocument()
-      expect(screen.getByText('Organizer Dashboard')).toBeInTheDocument()
+      expect(screen.queryByText('Organizer Dashboard')).not.toBeInTheDocument()
 
       // Verify removed controls are NOT visible in UI
       expect(screen.queryByText('Upload Questions CSV')).not.toBeInTheDocument()

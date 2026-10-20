@@ -78,7 +78,7 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
             Team Survival & Qualification Tracker
           </h3>
           <p className="text-xs text-slate-500">
-            {aliveTeams.length} of {state.teams.length} teams alive • Target for final Tiles round: {state.qualificationTarget} teams
+            {aliveTeams.length} of {state.teams.length} teams alive
           </p>
         </div>
 

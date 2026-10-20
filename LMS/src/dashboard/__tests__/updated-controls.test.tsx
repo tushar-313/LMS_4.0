@@ -26,8 +26,7 @@ const bank = loadQuestions(parseQuestionCSV(testingQuestionBankCSV).questions)
 const sampleQuestion = bank.questions[0]!
 
 describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () => {
-  it('renders difficulty selector (Any, Easy, Hard) with remaining counts before question is revealed', () => {
-    const onSelectDifficulty = vi.fn()
+  it('hides difficulty options and global filters from participants before question is revealed', () => {
     const onDisplayQuestion = vi.fn()
     const onSkipQuestion = vi.fn()
     const onLockAnswer = vi.fn()
@@ -41,28 +40,17 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
         questionRevealed={false}
         submittedAnswer={null}
         answerJudgment={null}
-        selectedDifficulty="all"
-        difficultyCounts={{ easy: 10, medium: 5, hard: 10, all: 25 }}
         onDisplayQuestion={onDisplayQuestion}
         onDisplayTwoQuestions={vi.fn()}
         onSkipQuestion={onSkipQuestion}
         onLockAnswer={onLockAnswer}
-        onSelectDifficulty={onSelectDifficulty}
       />,
     )
 
-    // Check difficulty options are visible
-    expect(screen.getByText(/Difficulty for this Turn:/i)).toBeDefined()
-    const easyBtn = screen.getByRole('button', { name: /Easy/i })
-    const mediumBtn = screen.getByRole('button', { name: /Medium/i })
-    const hardBtn = screen.getByRole('button', { name: /Hard/i })
-    expect(easyBtn).toBeDefined()
-    expect(mediumBtn).toBeDefined()
-    expect(hardBtn).toBeDefined()
-
-    // Clicking Medium difficulty calls onSelectDifficulty
-    fireEvent.click(mediumBtn)
-    expect(onSelectDifficulty).toHaveBeenCalledWith('medium')
+    // Check difficulty options and global filter spoilers are NOT visible to participants
+    expect(screen.queryByText(/Difficulty for this Turn:/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Active Global Filters:/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Display Question/i })).toBeInTheDocument()
   })
 
   it('renders Second Chance button when turnPhase is AnswerWrong and secondChance is unused', () => {
@@ -114,6 +102,59 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
     )
 
     expect(screen.queryByRole('button', { name: /Second Chance/i })).toBeNull()
+  })
+
+  it('renders two questions in half-screen cards with independent answer selection and checking', () => {
+    const q1 = bank.questions[0]!
+    const q2 = bank.questions[1]!
+    const onLockAnswer = vi.fn()
+
+    render(
+      <QuestionViewer
+        question={q1}
+        secondQuestion={q2}
+        activeTeamName="Team Alpha"
+        turnPhase={TurnPhase.QuestionActive}
+        questionRevealed={true}
+        submittedAnswer={null}
+        answerJudgment={null}
+        onDisplayQuestion={vi.fn()}
+        onDisplayTwoQuestions={vi.fn()}
+        onSkipQuestion={vi.fn()}
+        onLockAnswer={onLockAnswer}
+      />,
+    )
+
+    // Verify both Question 1 and Question 2 cards are displayed
+    expect(screen.getByText('Question 1')).toBeInTheDocument()
+    expect(screen.getByText('Question 2')).toBeInTheDocument()
+    expect(screen.getByText(q1.questionText)).toBeInTheDocument()
+    expect(screen.getByText(q2.questionText)).toBeInTheDocument()
+
+    // Select an option for Question 1
+    const q1Opt = screen.getByText(q1.options[0]!).closest('button')!
+    fireEvent.click(q1Opt)
+
+    // Select an option for Question 2
+    const q2Opt = screen.getByText(q2.options[0]!).closest('button')!
+    fireEvent.click(q2Opt)
+
+    // Both Check Answer buttons are available
+    const checkBtns = screen.getAllByRole('button', { name: /Check Answer/i })
+    expect(checkBtns).toHaveLength(2)
+
+    // Click Check Answer on Question 1
+    fireEvent.click(checkBtns[0]!)
+    // Q1 Result is revealed
+    expect(screen.getByText(/Said:\s*"/i)).toBeInTheDocument()
+
+    // Click Check Answer on Question 2
+    fireEvent.click(checkBtns[1]!)
+
+    // Lock Q1 as Turn Result
+    const lockQ1Btn = screen.getByRole('button', { name: /Confirm Q1 as Turn Result/i })
+    fireEvent.click(lockQ1Btn)
+    expect(onLockAnswer).toHaveBeenCalledTimes(1)
   })
 })
 
