@@ -19,7 +19,7 @@ import { TurnPhase, MemberStatus, TeamStatus, ActionType } from '../../engine/ty
 import { createInitialState } from '../../engine/state-factory'
 import { GameSessionManager } from '../../persistence/session-manager'
 import { loadQuestions } from '../../questions/question-bank'
-import { parseQuestionCSV } from '../../questions/csv-parser'
+import { parseQuestionCSV, type ParsedQuestion } from '../../questions/csv-parser'
 import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
 
 const bank = loadQuestions(parseQuestionCSV(testingQuestionBankCSV).questions)
@@ -348,4 +348,113 @@ describe('3. End-to-End Session Persistence & Eligibility with New Controls', ()
     })
     expect(sc2Res.success).toBe(false)
   })
+
+  it('renders Type Custom Question button and triggers onOpenCustomQuestion callback', () => {
+    const onOpenCustomQuestion = vi.fn()
+    render(
+      <QuestionViewer
+        question={sampleQuestion}
+        secondQuestion={null}
+        activeTeamName="Team Beta"
+        turnPhase={TurnPhase.PreQuestion}
+        questionRevealed={false}
+        submittedAnswer={null}
+        answerJudgment={null}
+        onDisplayQuestion={vi.fn()}
+        onDisplayTwoQuestions={vi.fn()}
+        onSkipQuestion={vi.fn()}
+        onLockAnswer={vi.fn()}
+        onOpenCustomQuestion={onOpenCustomQuestion}
+      />,
+    )
+
+    const customBtn = screen.getByRole('button', { name: /Type Custom Question/i })
+    expect(customBtn).toBeInTheDocument()
+    fireEvent.click(customBtn)
+    expect(onOpenCustomQuestion).toHaveBeenCalledTimes(1)
+  })
+
+  it('displays custom question without options and allows marking correct directly', () => {
+    const customQuestion: ParsedQuestion = {
+      id: 'custom-1' as any,
+      name: 'Custom Verbal Question',
+      domain: 'tech_trivia' as any,
+      difficulty: 'medium' as any,
+      questionText: 'What is the speed of light in vacuum?',
+      options: [],
+      correctAnswer: 'Correct',
+      explanation: 'Approximately 300,000 km/s',
+    }
+
+    const onLockAnswer = vi.fn()
+
+    render(
+      <QuestionViewer
+        question={customQuestion}
+        secondQuestion={null}
+        activeTeamName="Team Gamma"
+        turnPhase={TurnPhase.QuestionActive}
+        questionRevealed={true}
+        submittedAnswer={null}
+        answerJudgment={null}
+        onDisplayQuestion={vi.fn()}
+        onDisplayTwoQuestions={vi.fn()}
+        onSkipQuestion={vi.fn()}
+        onLockAnswer={onLockAnswer}
+      />,
+    )
+
+    // Question text displayed
+    expect(screen.getByText('What is the speed of light in vacuum?')).toBeInTheDocument()
+
+    // No MCQ options rendered
+    expect(screen.queryByText(/^Option [1-4]$/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^A$/)).not.toBeInTheDocument()
+
+    // Direct adjudication buttons rendered
+    const markCorrectBtn = screen.getByRole('button', { name: /Mark Correct/i })
+    const markIncorrectBtn = screen.getByRole('button', { name: /Mark Incorrect/i })
+    expect(markCorrectBtn).toBeInTheDocument()
+    expect(markIncorrectBtn).toBeInTheDocument()
+
+    // Clicking Mark Correct triggers onLockAnswer('Correct', true)
+    fireEvent.click(markCorrectBtn)
+    expect(onLockAnswer).toHaveBeenCalledWith('Correct', true)
+  })
+
+  it('displays custom question without options and allows marking incorrect directly', () => {
+    const customQuestion: ParsedQuestion = {
+      id: 'custom-2' as any,
+      name: 'Custom Verbal Question',
+      domain: 'tech_trivia' as any,
+      difficulty: 'hard' as any,
+      questionText: 'Explain the CAP theorem.',
+      options: [],
+      correctAnswer: 'Correct',
+      explanation: 'Consistency, Availability, Partition tolerance',
+    }
+
+    const onLockAnswer = vi.fn()
+
+    render(
+      <QuestionViewer
+        question={customQuestion}
+        secondQuestion={null}
+        activeTeamName="Team Delta"
+        turnPhase={TurnPhase.QuestionActive}
+        questionRevealed={true}
+        submittedAnswer={null}
+        answerJudgment={null}
+        onDisplayQuestion={vi.fn()}
+        onDisplayTwoQuestions={vi.fn()}
+        onSkipQuestion={vi.fn()}
+        onLockAnswer={onLockAnswer}
+      />,
+    )
+
+    const markIncorrectBtn = screen.getByRole('button', { name: /Mark Incorrect/i })
+    fireEvent.click(markIncorrectBtn)
+    expect(onLockAnswer).toHaveBeenCalledWith('Incorrect', false)
+  })
 })
+

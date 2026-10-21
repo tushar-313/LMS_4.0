@@ -22,6 +22,8 @@ interface QuestionViewerProps {
   activeTeamName: string
   turnPhase: TurnPhase
   questionRevealed: boolean
+  isFullScreen?: boolean
+  onToggleFullScreen?: (val: boolean) => void
   secondChanceUsed?: boolean
   submittedAnswer: string | null
   answerJudgment: boolean | null
@@ -43,6 +45,7 @@ interface QuestionViewerProps {
   onSecondChance?: () => void
   onSelectDifficulty?: (diff: string) => void
   onSetTimerDuration?: (seconds: number) => void
+  onOpenCustomQuestion?: () => void
   disabled?: boolean
 }
 
@@ -171,6 +174,8 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   activeTeamName,
   turnPhase: _turnPhase,
   questionRevealed,
+  isFullScreen: isFullScreenProp,
+  onToggleFullScreen,
   secondChanceUsed,
   submittedAnswer,
   answerJudgment,
@@ -192,22 +197,20 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   onSecondChance,
   onSelectDifficulty: _onSelectDifficulty,
   onSetTimerDuration,
+  onOpenCustomQuestion,
   disabled,
 }) => {
   // Single question state
   const [selectedOption, setSelectedOption] = useState<string>('')
-  const [customAnswer, setCustomAnswer] = useState<string>('')
   const [showExplanation, setShowExplanation] = useState<boolean>(false)
 
   // Two questions state: Question 1
   const [selectedOptionQ1, setSelectedOptionQ1] = useState<string>('')
-  const [customAnswerQ1, setCustomAnswerQ1] = useState<string>('')
   const [checkedQ1, setCheckedQ1] = useState<{ answer: string; isCorrect: boolean } | null>(null)
   const [showExplanationQ1, setShowExplanationQ1] = useState<boolean>(false)
 
   // Two questions state: Question 2
   const [selectedOptionQ2, setSelectedOptionQ2] = useState<string>('')
-  const [customAnswerQ2, setCustomAnswerQ2] = useState<string>('')
   const [checkedQ2, setCheckedQ2] = useState<{ answer: string; isCorrect: boolean } | null>(null)
   const [showExplanationQ2, setShowExplanationQ2] = useState<boolean>(false)
 
@@ -215,20 +218,45 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   const [appliedNotice, setAppliedNotice] = useState<boolean>(false)
   const [timerError, setTimerError] = useState<string | null>(null)
 
+  const [internalFullScreen, setInternalFullScreen] = useState<boolean>(true)
+  const isFullScreen = isFullScreenProp !== undefined ? isFullScreenProp : internalFullScreen
+
+  const setFullScreen = (val: boolean) => {
+    setInternalFullScreen(val)
+    if (onToggleFullScreen) {
+      onToggleFullScreen(val)
+    }
+  }
+
   useEffect(() => {
     setCustomTimerInput(String(timerDurationSeconds))
   }, [timerDurationSeconds])
 
   useEffect(() => {
+    if (questionRevealed) {
+      setFullScreen(true)
+    }
+  }, [questionRevealed])
+
+
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullScreen) {
+        setFullScreen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isFullScreen])
+
+  useEffect(() => {
     setSelectedOption('')
-    setCustomAnswer('')
     setShowExplanation(false)
     setSelectedOptionQ1('')
-    setCustomAnswerQ1('')
     setCheckedQ1(null)
     setShowExplanationQ1(false)
     setSelectedOptionQ2('')
-    setCustomAnswerQ2('')
     setCheckedQ2(null)
     setShowExplanationQ2(false)
   }, [question?.id, secondQuestion?.id])
@@ -341,7 +369,15 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             <button
               type="button"
               disabled={disabled}
-              onClick={onDisplayQuestion}
+              onClick={() => {
+                setFullScreen(true)
+                try {
+                  if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.().catch(() => {})
+                  }
+                } catch {}
+                onDisplayQuestion()
+              }}
               className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-sm rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95"
             >
               Display Question & Start Timer
@@ -350,11 +386,30 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             <button
               type="button"
               disabled={disabled}
-              onClick={onDisplayTwoQuestions}
+              onClick={() => {
+                setFullScreen(true)
+                try {
+                  if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.().catch(() => {})
+                  }
+                } catch {}
+                onDisplayTwoQuestions()
+              }}
               className="px-6 py-3 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold text-sm rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95"
             >
               Display Two Questions
             </button>
+
+            {onOpenCustomQuestion && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onOpenCustomQuestion}
+                className="px-5 py-3 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-sm rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+              >
+                <span>✍️</span> Type Custom Question
+              </button>
+            )}
 
             <button
               type="button"
@@ -372,16 +427,23 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
 
   // ─── 2. Question Revealed State ──────────────────────────────────────────
 
+  // The question text & options are strictly for full-screen presentation mode.
+  // When not in full-screen presentation mode, the question is omitted from the dashboard,
+  // allowing the organizer to directly see the Team Survival & Qualification Tracker.
+  if (questionRevealed && !isFullScreen) {
+    return null
+  }
+
   // Single Question computed helpers
-  const activeAnswerSingle = selectedOption || customAnswer
+  const activeAnswerSingle = selectedOption
   const isMatchSingle = activeAnswerSingle.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase()
   const canLockSingle = activeAnswerSingle.length > 0 && answerJudgment === null
 
   // Two Questions computed helpers
-  const activeAnswerQ1 = selectedOptionQ1 || customAnswerQ1
+  const activeAnswerQ1 = selectedOptionQ1
   const isMatchQ1 = activeAnswerQ1.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase()
 
-  const activeAnswerQ2 = secondQuestion ? (selectedOptionQ2 || customAnswerQ2) : ''
+  const activeAnswerQ2 = secondQuestion ? selectedOptionQ2 : ''
   const isMatchQ2 = secondQuestion
     ? activeAnswerQ2.trim().toLowerCase() === secondQuestion.correctAnswer.trim().toLowerCase()
     : false
@@ -391,8 +453,6 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
     num: 1 | 2,
     selectedOpt: string,
     setSelectedOpt: (v: string) => void,
-    customAns: string,
-    setCustomAns: (v: string) => void,
     checkedResult: { answer: string; isCorrect: boolean } | null,
     setCheckedResult: (res: { answer: string; isCorrect: boolean }) => void,
     showExpl: boolean,
@@ -404,33 +464,16 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
       <div className="p-6 bg-slate-50/50 border border-slate-200 rounded-xl shadow-xs space-y-5 flex flex-col justify-between">
         <div className="space-y-4">
           {/* Card Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-            <div className="flex items-center gap-2">
-              <span
-                className={`px-2.5 py-0.5 text-xs font-black uppercase rounded border ${
-                  num === 1
-                    ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
-                    : 'bg-purple-100 text-purple-800 border-purple-200'
-                }`}
-              >
-                Question {num}
-              </span>
-              <span className="px-2 py-0.5 text-xs font-bold uppercase rounded bg-slate-100 text-slate-700 border border-slate-200">
-                {q.domain.replace('_', ' ')}
-              </span>
-              <span
-                className={`px-2 py-0.5 text-xs font-bold uppercase rounded border ${
-                  q.difficulty === 'easy'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : q.difficulty === 'medium'
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-red-50 text-red-700 border-red-200'
-                }`}
-              >
-                {q.difficulty}
-              </span>
-            </div>
-            <span className="text-xs font-mono text-slate-400">ID: {q.name}</span>
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+            <span
+              className={`px-2.5 py-0.5 text-xs font-black uppercase rounded border ${
+                num === 1
+                  ? 'bg-indigo-100 text-indigo-800 border-indigo-200'
+                  : 'bg-purple-100 text-purple-800 border-purple-200'
+              }`}
+            >
+              Question {num}
+            </span>
           </div>
 
           {/* Question Text */}
@@ -439,70 +482,82 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
           </h3>
 
           {/* Options Grid (2x2) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            {q.options.map((opt, idx) => {
-              const letter = String.fromCharCode(65 + idx)
-              const isSelected = selectedOpt === opt
-              const isCorrectOpt =
-                checkedResult !== null && opt.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()
-              const isWrongOpt =
-                checkedResult !== null && !checkedResult.isCorrect && checkedResult.answer === opt
+          {q.options && q.options.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {q.options.map((opt, idx) => {
+                const letter = String.fromCharCode(65 + idx)
+                const isSelected = selectedOpt === opt
+                const isCorrectOpt =
+                  checkedResult !== null && opt.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()
+                const isWrongOpt =
+                  checkedResult !== null && !checkedResult.isCorrect && checkedResult.answer === opt
 
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setSelectedOpt(opt)
-                    setCustomAns('')
-                  }}
-                  className={`flex items-start text-left p-3.5 rounded-lg border text-sm font-medium transition-all ${
-                    isCorrectOpt
-                      ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500 text-emerald-950 font-bold'
-                      : isWrongOpt
-                      ? 'border-red-500 bg-red-50 ring-2 ring-red-400 text-red-950 font-bold'
-                      : isSelected
-                      ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500 text-indigo-950 font-bold'
-                      : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-800'
-                  }`}
-                >
-                  <span
-                    className={`flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full border font-bold text-xs mr-2.5 ${
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setSelectedOpt(opt)
+                    }}
+                    className={`flex items-start text-left p-3.5 rounded-lg border text-sm font-medium transition-all ${
                       isCorrectOpt
-                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500 text-emerald-950 font-bold'
                         : isWrongOpt
-                        ? 'bg-red-600 text-white border-red-600'
+                        ? 'border-red-500 bg-red-50 ring-2 ring-red-400 text-red-950 font-bold'
                         : isSelected
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-slate-50 text-slate-700 border-slate-300'
+                        ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500 text-indigo-950 font-bold'
+                        : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-800'
                     }`}
                   >
-                    {letter}
-                  </span>
-                  <span className="flex-grow leading-relaxed">{opt}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Custom / Verbal Answer Input */}
-          <div className="pt-1">
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Selected or Custom Verbal Answer:
-            </label>
-            <input
-              type="text"
-              value={customAns}
-              onChange={(e) => {
-                setCustomAns(e.target.value)
-                setSelectedOpt('')
-              }}
-              disabled={disabled}
-              placeholder="Select option above or type verbal answer..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium bg-white"
-            />
-          </div>
+                    <span
+                      className={`flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full border font-bold text-xs mr-2.5 ${
+                        isCorrectOpt
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : isWrongOpt
+                          ? 'bg-red-600 text-white border-red-600'
+                          : isSelected
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {letter}
+                    </span>
+                    <span className="flex-grow leading-relaxed">{opt}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="pt-2 flex gap-3">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  setCheckedResult({ answer: 'Correct', isCorrect: true })
+                  if (answerJudgment === null) {
+                    onLockAnswer('Correct', true)
+                  }
+                }}
+                className="flex-1 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
+              >
+                <span>✓</span> Mark Correct
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  setCheckedResult({ answer: 'Incorrect', isCorrect: false })
+                  if (answerJudgment === null) {
+                    onLockAnswer('Incorrect', false)
+                  }
+                }}
+                className="flex-1 py-3 px-4 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
+              >
+                <span>✗</span> Mark Incorrect
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons and Result Section */}
@@ -566,9 +621,15 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowExpl((prev) => !prev)}
-                    className="px-2 py-0.5 bg-white/80 hover:bg-white text-slate-800 text-[11px] font-semibold rounded border border-slate-300 transition-colors"
+                    title={showExpl ? 'Hide Explanation' : 'View Explanation'}
+                    aria-label={showExpl ? 'Hide Explanation' : 'View Explanation'}
+                    className={`p-1 px-2 rounded border transition-colors inline-flex items-center justify-center text-xs ${
+                      showExpl
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'bg-white/80 hover:bg-white text-slate-700 border-slate-300'
+                    }`}
                   >
-                    {showExpl ? '🔒 Hide Explanation' : '👁️ View Explanation'}
+                    <span>👁️</span>
                   </button>
                   {showExpl && (
                     <div className="mt-1.5 p-2 bg-white/90 border border-slate-300 rounded text-xs italic">
@@ -597,15 +658,62 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   }
 
   return (
-    <div className="p-6 bg-white border border-slate-200 rounded-xl shadow-sm space-y-6">
-      {/* Top Bar: Team, Mode & Skip Control */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+    <div
+      className={
+        isFullScreen
+          ? 'fixed inset-0 z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-4 md:p-8'
+          : 'p-6 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-6 w-full'
+      }
+    >
+      {/* Top Bar: Team, Timer on top, Mode & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <span className="text-xs font-bold uppercase text-slate-400 tracking-wider">Active Team</span>
-          <h2 className="text-2xl font-black text-slate-900">{activeTeamName}</h2>
+          <div className="text-xs font-bold uppercase text-slate-400 tracking-wider">
+            {turnNumber ? `Turn ${turnNumber} • Active Team` : 'Active Team'}
+          </div>
+          <h2 className="text-2xl md:text-3xl font-black text-slate-900">{activeTeamName}</h2>
         </div>
 
+        {/* Prominent Timer on Top */}
+        <TopTimerBanner
+          timer={timer}
+          fallbackSeconds={timerDurationSeconds}
+          onPause={onPauseTimer}
+          onResume={onResumeTimer}
+          onExpire={onExpireTimer}
+          disabled={disabled}
+        />
+
         <div className="flex items-center gap-2">
+          {/* Fullscreen Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              if (isFullScreen) {
+                setFullScreen(false)
+                if (typeof document !== 'undefined' && document.fullscreenElement) {
+                  document.exitFullscreen?.().catch(() => {})
+                }
+              } else {
+                setFullScreen(true)
+                try {
+                  if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.().catch(() => {})
+                  }
+                } catch {}
+              }
+            }}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors flex items-center gap-1.5 shadow-2xs ${
+              isFullScreen
+                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
+                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+            }`}
+            title={isFullScreen ? 'Exit Full Screen Presentation' : 'Enter Full Screen Presentation'}
+          >
+            <span>{isFullScreen ? '⤓' : '⛶'}</span>
+            <span>{isFullScreen ? 'Exit Full Screen' : 'Full Screen'}</span>
+          </button>
+
           {secondQuestion && (
             <span className="px-2.5 py-1 text-xs font-bold uppercase rounded-md bg-purple-100 text-purple-800 border border-purple-200">
               Two Questions Displayed
@@ -616,7 +724,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             type="button"
             disabled={disabled}
             onClick={() => onSkipQuestion()}
-            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded border border-amber-300 transition-colors"
+            className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold rounded-lg border border-amber-300 transition-colors shadow-2xs"
           >
             Skip Question & Next Team
           </button>
@@ -626,128 +734,136 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
       {/* Single or Two Questions Render */}
       {!secondQuestion ? (
         // ── Single Question Layout ──
-        <div className="space-y-6">
+        <div className="space-y-6 max-w-5xl mx-auto w-full my-auto py-4">
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {question.domain.replace('_', ' ')}
-              </span>
-              <span
-                className={`px-2.5 py-0.5 text-xs font-bold uppercase rounded border ${
-                  question.difficulty === 'easy'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : question.difficulty === 'medium'
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-red-50 text-red-700 border-red-200'
-                }`}
-              >
-                {question.difficulty}
-              </span>
-              <span className="text-xs font-mono text-slate-400">ID: {question.name}</span>
-            </div>
-
-            <h3 className="text-2xl md:text-3xl font-extrabold text-slate-900 leading-snug">
+            <h3 className="text-2xl md:text-4xl lg:text-5xl font-black text-slate-900 leading-snug text-center tracking-tight py-2">
               {question.questionText}
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-              {question.options.map((opt, idx) => {
-                const letter = String.fromCharCode(65 + idx)
-                const isSelected = selectedOption === opt
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={disabled || answerJudgment !== null}
-                    onClick={() => {
-                      setSelectedOption(opt)
-                      setCustomAnswer('')
-                    }}
-                    className={`flex items-start text-left p-4 rounded-lg border text-base font-medium transition-all ${
-                      isSelected
-                        ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500 text-indigo-950 font-bold'
-                        : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <span className="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-full bg-white border border-slate-300 font-bold text-xs text-slate-700 mr-3">
-                      {letter}
-                    </span>
-                    <span className="flex-grow leading-relaxed">{opt}</span>
-                  </button>
-                )
-              })}
-            </div>
+            {question.options && question.options.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                {question.options.map((opt, idx) => {
+                  const letter = String.fromCharCode(65 + idx)
+                  const isSelected = selectedOption === opt
+                  const isCorrectOpt =
+                    answerJudgment !== null &&
+                    opt.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase()
+                  const isWrongOpt =
+                    answerJudgment === false &&
+                    (submittedAnswer === opt || selectedOption === opt)
+
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={disabled || answerJudgment !== null}
+                      onClick={() => {
+                        setSelectedOption(opt)
+                      }}
+                      className={`flex items-start text-left p-4 md:p-5 rounded-2xl border-2 text-base md:text-xl font-bold transition-all shadow-xs ${
+                        isCorrectOpt
+                          ? 'border-emerald-600 bg-emerald-50 ring-4 ring-emerald-500 text-emerald-950 font-black shadow-md scale-[1.01]'
+                          : isWrongOpt
+                          ? 'border-red-500 bg-red-50 ring-4 ring-red-400 text-red-950 font-black shadow-md'
+                          : isSelected
+                          ? 'border-indigo-600 bg-indigo-50 ring-4 ring-indigo-500 text-indigo-950 font-black shadow-sm'
+                          : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-800'
+                      }`}
+                    >
+                      <span
+                        className={`flex-shrink-0 w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-xl border-2 font-black text-sm md:text-base mr-3.5 ${
+                          isCorrectOpt
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : isWrongOpt
+                            ? 'bg-red-600 text-white border-red-600'
+                            : isSelected
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-100 text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        {letter}
+                      </span>
+                      <span className="flex-grow leading-relaxed pt-0.5">{opt}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Answer Submission & Verification Area for Single Question */}
-          {answerJudgment === null && (
-            <div className="pt-2 border-t border-slate-100 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Selected or Custom Verbal Answer:
-                </label>
-                <input
-                  type="text"
-                  value={customAnswer}
-                  onChange={(e) => {
-                    setCustomAnswer(e.target.value)
-                    setSelectedOption('')
-                  }}
-                  disabled={disabled}
-                  placeholder="Select an option above or type verbal answer here..."
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
-                />
-              </div>
+          {/* Answer Submission & Verification Area for Single Question with Options */}
+          {question.options && question.options.length > 0 && answerJudgment === null && activeAnswerSingle && (
+            <div className="pt-3 border-t border-slate-200 max-w-2xl mx-auto w-full">
+              <button
+                type="button"
+                disabled={disabled || !canLockSingle}
+                onClick={() => onLockAnswer(activeAnswerSingle, isMatchSingle)}
+                className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold text-base rounded-xl shadow-md transition-all hover:scale-[1.01] active:scale-95 text-center"
+              >
+                Lock Answer
+              </button>
+            </div>
+          )}
 
-              {activeAnswerSingle && (
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    disabled={disabled || !canLockSingle}
-                    onClick={() => onLockAnswer(activeAnswerSingle, isMatchSingle)}
-                    className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-extrabold text-sm rounded-lg shadow-sm transition-colors text-center"
-                  >
-                    Lock Answer
-                  </button>
-                </div>
-              )}
+          {/* Adjudication for Custom / Verbal Question without Options */}
+          {(!question.options || question.options.length === 0) && answerJudgment === null && (
+            <div className="pt-4 max-w-2xl mx-auto w-full space-y-4">
+              <div className="text-center text-xs md:text-sm font-bold text-slate-500 uppercase tracking-wider">
+                Verbal / Open-Ended Question Adjudication
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onLockAnswer('Correct', true)}
+                  className="py-4 px-6 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-base md:text-lg rounded-2xl shadow-lg transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span className="text-2xl">✓</span>
+                  <span>Mark Correct</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onLockAnswer('Incorrect', false)}
+                  className="py-4 px-6 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-extrabold text-base md:text-lg rounded-2xl shadow-lg transition-all hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span className="text-2xl">✗</span>
+                  <span>Mark Incorrect</span>
+                </button>
+              </div>
             </div>
           )}
 
           {/* Result Revealed State for Single Question */}
           {answerJudgment !== null && (
             <div
-              className={`p-5 rounded-xl border space-y-2 ${
+              className={`max-w-2xl mx-auto w-full p-4 rounded-2xl border-2 space-y-3 shadow-md ${
                 answerJudgment
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                  : 'bg-red-50 border-red-300 text-red-900'
+                  ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                  : 'bg-red-50/70 border-red-300 text-red-950'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-base font-black uppercase tracking-wide">
-                  {answerJudgment ? '✓ Result: CORRECT' : '✗ Result: WRONG'}
-                </span>
-                <span className="text-xs font-semibold">
-                  {submittedAnswer ? `Team Said: "${submittedAnswer}"` : ''}
-                </span>
+              <div className="flex items-center justify-center gap-2 text-base md:text-lg font-black uppercase tracking-wide">
+                <span>{answerJudgment ? '✓ ANSWER MARKED CORRECT' : '✗ ANSWER MARKED INCORRECT'}</span>
               </div>
-
-              <div className="text-sm font-semibold">
-                Correct Answer: <span className="underline font-bold">{question.correctAnswer}</span>
-              </div>
-
               {question.explanation && (
-                <div className="pt-2 border-t border-slate-200/50">
+                <div>
                   <button
                     type="button"
                     onClick={() => setShowExplanation((prev) => !prev)}
-                    className="px-3 py-1 bg-white/80 hover:bg-white text-slate-800 text-xs font-semibold rounded border border-slate-300 shadow-2xs transition-colors flex items-center gap-1.5"
+                    title={showExplanation ? 'Hide Organiser Explanation' : 'View Explanation (Organiser Only)'}
+                    aria-label={showExplanation ? 'Hide Organiser Explanation' : 'View Explanation (Organiser Only)'}
+                    className={`p-1.5 px-2.5 rounded-lg border shadow-2xs transition-all inline-flex items-center justify-center text-base ${
+                      showExplanation
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'bg-white/80 hover:bg-white text-slate-700 border-slate-300'
+                    }`}
                   >
-                    <span>{showExplanation ? '🔒 Hide Organiser Explanation' : '👁️ View Explanation (Organiser Only)'}</span>
+                    <span>👁️</span>
                   </button>
 
                   {showExplanation && (
-                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-lg text-xs text-slate-900 shadow-2xs space-y-1">
+                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-xl text-xs text-slate-900 shadow-2xs space-y-1">
                       <div className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
                         Organiser-Only Explanation:
                       </div>
@@ -759,39 +875,70 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                 </div>
               )}
 
-              {/* Second Chance Action */}
-              {answerJudgment === false && (
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-red-200">
-                  {!secondChanceUsed && onSecondChance ? (
+              {/* Actions on judgment */}
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-current/20">
+                {answerJudgment === false ? (
+                  <div className="flex flex-wrap items-center gap-2 w-full justify-between">
+                    {!secondChanceUsed && onSecondChance ? (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={onSecondChance}
+                        className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+                      >
+                        <span>↺</span> Give Second Chance Question
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-500 italic">
+                        {secondChanceUsed ? 'Second Chance already used for this turn.' : ''}
+                      </span>
+                    )}
+
+                    {isFullScreen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFullScreen(false)
+                          if (typeof document !== 'undefined' && document.fullscreenElement) {
+                            document.exitFullscreen?.().catch(() => {})
+                          }
+                        }}
+                        className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all ml-auto flex items-center gap-1"
+                      >
+                        <span>🎡</span> Proceed to Wheel / Elimination
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  isFullScreen && onCompleteTurn && (
                     <button
                       type="button"
-                      disabled={disabled}
-                      onClick={onSecondChance}
-                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+                      onClick={() => {
+                        setFullScreen(false)
+                        if (typeof document !== 'undefined' && document.fullscreenElement) {
+                          document.exitFullscreen?.().catch(() => {})
+                        }
+                        onCompleteTurn()
+                      }}
+                      className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all ml-auto"
                     >
-                      <span>↺</span> Give Second Chance Question
+                      ✓ Complete Turn & Next
                     </button>
-                  ) : (
-                    <span className="text-xs font-semibold text-slate-500 italic">
-                      {secondChanceUsed ? 'Second Chance already used for this turn.' : ''}
-                    </span>
-                  )}
-                </div>
-              )}
+                  )
+                )}
+              </div>
             </div>
           )}
         </div>
       ) : (
         // ── Two Questions Layout (Side-by-Side: Half Screen Each) ──
-        <div className="space-y-6">
+        <div className="space-y-6 max-w-7xl mx-auto w-full my-auto py-2">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             {renderHalfScreenQuestionCard(
               question,
               1,
               selectedOptionQ1,
               setSelectedOptionQ1,
-              customAnswerQ1,
-              setCustomAnswerQ1,
               checkedQ1,
               setCheckedQ1,
               showExplanationQ1,
@@ -805,8 +952,6 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
               2,
               selectedOptionQ2,
               setSelectedOptionQ2,
-              customAnswerQ2,
-              setCustomAnswerQ2,
               checkedQ2,
               setCheckedQ2,
               showExplanationQ2,

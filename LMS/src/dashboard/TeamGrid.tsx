@@ -126,17 +126,17 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
         </div>
       )}
 
-      {/* Grid of 20 teams */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-h-96 overflow-y-auto p-1">
+      {/* List of 20 teams - One team displayed in each row */}
+      <div className="flex flex-col gap-2 max-h-[480px] overflow-y-auto p-1">
         {state.teams.map((team: Team) => {
           const isActiveTurn = team.id === activeTeamId
           const aliveMembers = team.members.filter((m) => m.status !== MemberStatus.Eliminated)
           const isQualified = team.status === TeamStatus.Qualified
           const isEliminated = team.status === TeamStatus.Eliminated || aliveMembers.length === 0
 
-          let cardBorder = 'border-slate-200 bg-white'
+          let cardBorder = 'border-slate-200 bg-white hover:border-slate-300'
           if (isActiveTurn) {
-            cardBorder = 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-400'
+            cardBorder = 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-400'
           } else if (isQualified) {
             cardBorder = 'border-emerald-500 bg-emerald-50/40'
           } else if (isEliminated) {
@@ -146,37 +146,37 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
           return (
             <div
               key={team.id}
-              className={`p-3 rounded-lg border text-xs flex flex-col justify-between transition-all ${cardBorder}`}
+              className={`p-3 px-4 rounded-xl border text-xs flex flex-wrap md:flex-nowrap items-center justify-between gap-3 transition-all shadow-2xs ${cardBorder}`}
             >
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-slate-800 truncate" title={team.name}>
-                    {team.name}
-                  </span>
-                  {isActiveTurn && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase bg-indigo-600 text-white">
-                      Active
-                    </span>
-                  )}
-                  {isQualified && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-600 text-white">
-                      Qualified
-                    </span>
-                  )}
-                  {isEliminated && !isQualified && (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase bg-red-600 text-white">
-                      Out
-                    </span>
-                  )}
-                </div>
+              {/* Left Column: Team Identifier, Active/Status Badge, and Survivor Count */}
+              <div className="flex items-center gap-3 min-w-[240px] flex-shrink-0">
+                <span className="font-extrabold text-sm text-slate-800" title={team.name}>
+                  {team.name}
+                </span>
 
-                <div className="text-[11px] text-slate-500 mb-2">
-                  Survivors: <strong className="text-slate-800">{aliveMembers.length} / {team.members.length}</strong>
-                </div>
+                {isActiveTurn && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-indigo-600 text-white tracking-wide shadow-2xs">
+                    Active
+                  </span>
+                )}
+                {isQualified && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-emerald-600 text-white tracking-wide shadow-2xs">
+                    Qualified
+                  </span>
+                )}
+                {isEliminated && !isQualified && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-red-600 text-white tracking-wide">
+                    Out
+                  </span>
+                )}
+
+                <span className="text-xs text-slate-500 font-medium">
+                  Survivors: <strong className="text-slate-800 font-bold">{aliveMembers.length} / {team.members.length}</strong>
+                </span>
               </div>
 
-              {/* Member status badges — clickable to open confirmation modal */}
-              <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
+              {/* Right Column: Member status badges in a single row */}
+              <div className="flex flex-wrap items-center gap-2">
                 {team.members.map((m) => {
                   let badge = 'bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200'
                   let icon = '●'
@@ -195,10 +195,10 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
                       title={`${m.name} (${m.status}) — Click to change status`}
                       onClick={() => setTargetMemberInfo({ member: m, team })}
                       disabled={disabled}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium border flex items-center gap-1 cursor-pointer transition-colors ${badge}`}
+                      className={`px-2.5 py-1 rounded-md text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs ${badge}`}
                     >
-                      <span className="text-[8px]">{icon}</span>
-                      <span className="truncate max-w-[65px]">{m.name}</span>
+                      <span className="text-[10px]">{icon}</span>
+                      <span className="whitespace-nowrap">{m.name}</span>
                     </button>
                   )
                 })}

@@ -22,7 +22,7 @@ export interface ParsedQuestion {
   readonly domain: QuestionDomain
   readonly difficulty: QuestionDifficulty
   readonly questionText: string
-  readonly options: readonly [string, string, string, string]
+  readonly options: readonly string[]
   readonly correctAnswer: string
   readonly explanation: string
 }

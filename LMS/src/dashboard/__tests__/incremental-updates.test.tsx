@@ -213,8 +213,8 @@ describe('LMS 4.0 Incremental Updates', () => {
         />,
       )
 
-      // Correct answer is displayed
-      expect(screen.getByText(/✓ Result: CORRECT/i)).toBeDefined()
+      // Correct answer option is displayed and result banner is omitted
+      expect(screen.queryByText(/Result: CORRECT/i)).toBeNull()
       expect(screen.getAllByText(questionWithExplanation.correctAnswer).length).toBeGreaterThanOrEqual(1)
 
       // Explanation is NOT displayed in DOM by default
