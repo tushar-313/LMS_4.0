@@ -18,6 +18,7 @@ import {
   ActionType,
   GamePhase,
   TurnPhase,
+  TimerStatus,
   QuestionDomain,
   QuestionDifficulty,
 } from '../engine/types'
@@ -41,7 +42,6 @@ import {
   type QuestionBankState,
 } from '../questions/question-bank'
 import { loadBundledQuestionBank } from '../questions/bundled-question-bank'
-import { TimerDisplay } from './TimerDisplay'
 import { QuestionViewer } from './QuestionViewer'
 import { WheelSection } from './WheelSection'
 import { TeamGrid } from './TeamGrid'
@@ -72,7 +72,16 @@ export const OrganizerDashboard: React.FC = () => {
   const [saveStatus, setSaveStatus] = useState<string>('Ready')
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all')
   const [isQuestionFullScreen, setIsQuestionFullScreen] = useState<boolean>(true)
-  const [isWheelFullScreen, setIsWheelFullScreen] = useState<boolean>(true)
+  const [isWheelFullScreen, setIsWheelFullScreen] = useState<boolean>(false)
+  const wheelTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (wheelTransitionTimerRef.current) {
+        clearTimeout(wheelTransitionTimerRef.current)
+      }
+    }
+  }, [])
 
   // Custom verbal question modal state
   const [showCustomModal, setShowCustomModal] = useState<boolean>(false)
@@ -278,19 +287,49 @@ export const OrganizerDashboard: React.FC = () => {
   }, [state, currentTurn, bank, executeAction])
 
   // Turn Actions
-  const handleStartGame = () => {
-    executeAction({
+  const handleStartGame = async () => {
+    const success = await executeAction({
       type: ActionType.StartGame,
       timestamp: new Date().toISOString(),
     })
+    if (success) {
+      setIsQuestionFullScreen(true)
+      setIsWheelFullScreen(false)
+      await executeAction({
+        type: ActionType.StartTurn,
+        timestamp: new Date().toISOString(),
+      })
+    }
   }
 
   const handleStartTurn = (teamId?: TeamId) => {
     setIsQuestionFullScreen(true)
-    setIsWheelFullScreen(true)
+    setIsWheelFullScreen(false)
     executeAction({
       type: ActionType.StartTurn,
       teamId,
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  const handleStartNextTurn = async () => {
+    setIsQuestionFullScreen(true)
+    setIsWheelFullScreen(false)
+    try {
+      if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {})
+      }
+    } catch {}
+
+    if (currentTurn && currentTurn.phase !== TurnPhase.TurnComplete) {
+      await executeAction({
+        type: ActionType.CompleteTurn,
+        timestamp: new Date().toISOString(),
+      })
+    }
+
+    await executeAction({
+      type: ActionType.StartTurn,
       timestamp: new Date().toISOString(),
     })
   }
@@ -410,14 +449,6 @@ export const OrganizerDashboard: React.FC = () => {
     })
   }
 
-  const handleStartTimer = () => {
-    executeAction({
-      type: ActionType.StartTimer,
-      nowMs: Date.now(),
-      timestamp: new Date().toISOString(),
-    })
-  }
-
   const handlePauseTimer = () => {
     executeAction({
       type: ActionType.PauseTimer,
@@ -448,14 +479,22 @@ export const OrganizerDashboard: React.FC = () => {
       timestamp: new Date().toISOString(),
     })
     if (subRes) {
-      if (!isCorrect) {
-        setIsWheelFullScreen(true)
-      }
+      setIsWheelFullScreen(false)
       await executeAction({
         type: ActionType.JudgeAnswer,
         isCorrect,
         timestamp: new Date().toISOString(),
       })
+      if (!isCorrect) {
+        if (wheelTransitionTimerRef.current) {
+          clearTimeout(wheelTransitionTimerRef.current)
+        }
+        // First show wrong in red and correct in green on question screen,
+        // then automatically move to spin the wheel after 2.5 seconds (2-3 sec)
+        wheelTransitionTimerRef.current = setTimeout(() => {
+          setIsWheelFullScreen(true)
+        }, 2500)
+      }
     }
   }
 
@@ -481,8 +520,12 @@ export const OrganizerDashboard: React.FC = () => {
     })
 
     if (success) {
-      // If question hasn't been displayed yet, re-assign a matching question for this turn
-      if (currentTurn && currentTurn.phase === TurnPhase.PreQuestion && !currentTurn.questionRevealed) {
+      // If turn is active and question hasn't been judged yet, re-assign a matching question for this turn
+      if (
+        currentTurn &&
+        currentTurn.phase !== TurnPhase.TurnComplete &&
+        currentTurn.answerJudgment === null
+      ) {
         const filter = { domain, difficulty }
         const selection = selectRandomQuestion(bank, filter)
         if (selection.success) {
@@ -491,6 +534,14 @@ export const OrganizerDashboard: React.FC = () => {
             questionId: selection.question.id,
             timestamp: new Date().toISOString(),
           })
+          // If question was already revealed and timer is running, reset timer for the new question
+          if (currentTurn.questionRevealed && currentTurn.timer?.status === TimerStatus.Running) {
+            await executeAction({
+              type: ActionType.StartTimer,
+              nowMs: Date.now(),
+              timestamp: new Date().toISOString(),
+            })
+          }
         } else {
           setNotification({
             type: 'warning',
@@ -848,13 +899,13 @@ export const OrganizerDashboard: React.FC = () => {
                   </button>
                 )}
 
-                {currentTurn?.questionRevealed && isTurnActive && !isQuestionFullScreen && (
+                {isTurnActive && !isQuestionFullScreen && (
                   <button
                     type="button"
                     onClick={() => setIsQuestionFullScreen(true)}
                     className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 shadow-2xs"
                   >
-                    <span>⛶</span> Show Question in Full Screen
+                    <span>⛶</span> Go to Question Screen
                   </button>
                 )}
 
@@ -890,83 +941,61 @@ export const OrganizerDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Center Grid: Shown only when setting up question, or when question is full screen, or in wheel adjudication */}
-            {((!currentTurn?.questionRevealed && !isAnswerWrongOrElim) || isQuestionFullScreen || (isAnswerWrongOrElim && isWheelFullScreen)) && (
-              <div className={`grid gap-6 items-start ${currentTurn?.questionRevealed ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-3'}`}>
-                {/* Question Viewer Column */}
-                {(!currentTurn?.questionRevealed || isQuestionFullScreen) && (
-                  <div className={`${currentTurn?.questionRevealed ? 'col-span-1' : 'lg:col-span-2'} space-y-6`}>
-                    <QuestionViewer
-                      question={assignedQuestion}
-                      secondQuestion={secondQuestion}
-                      activeTeamName={activeTeam?.name ?? 'No Active Team'}
-                      turnPhase={currentTurn?.phase ?? TurnPhase.PreQuestion}
-                      questionRevealed={Boolean(currentTurn?.questionRevealed)}
-                      isFullScreen={isQuestionFullScreen}
-                      onToggleFullScreen={setIsQuestionFullScreen}
-                      submittedAnswer={currentTurn?.submittedAnswer ?? null}
-                  answerJudgment={currentTurn?.answerJudgment ?? null}
-                  secondChanceUsed={Boolean(currentTurn?.secondChanceUsed)}
-                  activeDomain={currentDomain}
-                  activeDifficulty={currentDifficulty}
-                  timerDurationSeconds={currentTurn ? Math.round(currentTurn.timer.totalDurationMs / 1000) : 30}
-                  selectedDifficulty={selectedDifficulty}
-                  difficultyCounts={difficultyCounts}
-                  timer={currentTurn?.timer}
-                  onPauseTimer={handlePauseTimer}
-                  onResumeTimer={handleResumeTimer}
-                  onExpireTimer={handleExpireTimer}
-                  turnNumber={currentTurn?.turnNumber}
-                  onCompleteTurn={handleCompleteTurn}
-                  onDisplayQuestion={handleDisplayQuestion}
-                  onDisplayTwoQuestions={handleDisplayTwoQuestions}
-                  onSkipQuestion={handleSkipQuestion}
-                  onLockAnswer={handleLockAnswer}
-                  onSecondChance={handleSecondChance}
-                  onSelectDifficulty={handleSelectDifficulty}
-                  onSetTimerDuration={handleSetTimerDuration}
-                  onOpenCustomQuestion={() => setShowCustomModal(true)}
-                  disabled={isSaving}
-                />
-              </div>
+            {/* Full-Screen Question Viewer */}
+            {isQuestionFullScreen && (
+              <QuestionViewer
+                question={assignedQuestion}
+                secondQuestion={secondQuestion}
+                activeTeamName={activeTeam?.name ?? 'No Active Team'}
+                turnPhase={currentTurn?.phase ?? TurnPhase.PreQuestion}
+                questionRevealed={Boolean(currentTurn?.questionRevealed)}
+                isFullScreen={isQuestionFullScreen}
+                onToggleFullScreen={setIsQuestionFullScreen}
+                submittedAnswer={currentTurn?.submittedAnswer ?? null}
+                answerJudgment={currentTurn?.answerJudgment ?? null}
+                secondChanceUsed={Boolean(currentTurn?.secondChanceUsed)}
+                activeDomain={currentDomain}
+                activeDifficulty={currentDifficulty}
+                timerDurationSeconds={currentTurn ? Math.round(currentTurn.timer.totalDurationMs / 1000) : 30}
+                selectedDifficulty={selectedDifficulty}
+                difficultyCounts={difficultyCounts}
+                timer={currentTurn?.timer}
+                onPauseTimer={handlePauseTimer}
+                onResumeTimer={handleResumeTimer}
+                onExpireTimer={handleExpireTimer}
+                turnNumber={currentTurn?.turnNumber}
+                onCompleteTurn={handleCompleteTurn}
+                onStartNextTurn={handleStartNextTurn}
+                onChangeDomain={(domain) => handleSetGlobalFilters(domain, currentDifficulty)}
+                onChangeDifficulty={(diff) => handleSetGlobalFilters(currentDomain, diff)}
+                onDisplayQuestion={handleDisplayQuestion}
+                onDisplayTwoQuestions={handleDisplayTwoQuestions}
+                onSkipQuestion={handleSkipQuestion}
+                onLockAnswer={handleLockAnswer}
+                onSecondChance={handleSecondChance}
+                onSelectDifficulty={handleSelectDifficulty}
+                onSetTimerDuration={handleSetTimerDuration}
+                onOpenCustomQuestion={() => setShowCustomModal(true)}
+                disabled={isSaving}
+              />
             )}
 
-              {/* Timer Column (when question is NOT revealed and not in wheel mode) */}
-              {!currentTurn?.questionRevealed && !isAnswerWrongOrElim && (
-                <div className="space-y-6">
-                  {currentTurn && (
-                    <TimerDisplay
-                      timer={currentTurn.timer}
-                      onStart={handleStartTimer}
-                      onPause={handlePauseTimer}
-                      onResume={handleResumeTimer}
-                      onExpire={handleExpireTimer}
-                      onSetDuration={handleSetTimerDuration}
-                      disabled={isSaving}
-                    />
-                  )}
-                </div>
-              )}
-
-              {/* Adjudication, Wheel & Elimination Controls (when answer wrong or elimination and full screen active) */}
-              {isAnswerWrongOrElim && isWheelFullScreen && (
-                <div className="col-span-1 space-y-6">
-                  <WheelSection
-                    state={state}
-                    activeTeam={activeTeam}
-                    isFullScreen={isWheelFullScreen}
-                    onToggleFullScreen={setIsWheelFullScreen}
-                    secondChanceUsed={Boolean(currentTurn?.secondChanceUsed)}
-                    onSecondChance={handleSecondChance}
-                    onConfirmElimination={handleEliminateMember}
-                    onNoElimination={handleNoElimination}
-                    onCompleteTurn={handleCompleteTurn}
-                    disabled={isSaving}
-                  />
-                </div>
-              )}
-            </div>
-          )}
+            {/* Adjudication, Wheel & Elimination Controls */}
+            {isAnswerWrongOrElim && isWheelFullScreen && (
+              <WheelSection
+                state={state}
+                activeTeam={activeTeam}
+                isFullScreen={isWheelFullScreen}
+                onToggleFullScreen={setIsWheelFullScreen}
+                secondChanceUsed={Boolean(currentTurn?.secondChanceUsed)}
+                onSecondChance={handleSecondChance}
+                onConfirmElimination={handleEliminateMember}
+                onNoElimination={handleNoElimination}
+                onCompleteTurn={handleCompleteTurn}
+                onStartNextTurn={handleStartNextTurn}
+                disabled={isSaving}
+              />
+            )}
 
             {/* Bottom: Team Survival & Qualification Tracker */}
             <TeamGrid

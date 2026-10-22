@@ -215,7 +215,7 @@ describe('LMS 4.0 QA & Adversarial Test Suite', () => {
       expect(excessiveVal.errors[0]).toContain('cannot exceed 600 seconds')
     })
 
-    it('QuestionViewer UI provides immediate feedback for invalid durations without breaking', () => {
+    it('QuestionViewer UI allows selecting timer duration safely from dropdown options', () => {
       const onSetTimerDuration = vi.fn()
 
       render(
@@ -236,26 +236,20 @@ describe('LMS 4.0 QA & Adversarial Test Suite', () => {
         />,
       )
 
-      const input = screen.getByLabelText(/Custom Duration \(sec\):/i) as HTMLInputElement
-      const form = input.closest('form')!
+      // Expand confidential settings to view timer dropdown
+      const expandBtn = screen.getByRole('button', { name: /expand settings/i })
+      fireEvent.click(expandBtn)
 
-      // Try 2 seconds (below minimum 5s)
-      fireEvent.change(input, { target: { value: '2' } })
-      fireEvent.submit(form)
-      expect(screen.getByText(/Please enter a duration between 5 and 300 seconds/i)).toBeDefined()
-      expect(onSetTimerDuration).not.toHaveBeenCalled()
+      const timerSelect = screen.getByTitle('Question Timer Duration')
+      expect(timerSelect).toBeDefined()
 
-      // Try 999 seconds (above maximum 300s)
-      fireEvent.change(input, { target: { value: '999' } })
-      fireEvent.submit(form)
-      expect(screen.getByText(/Please enter a duration between 5 and 300 seconds/i)).toBeDefined()
-      expect(onSetTimerDuration).not.toHaveBeenCalled()
-
-      // Valid 45s clears error and invokes onSetTimerDuration
-      fireEvent.change(input, { target: { value: '45' } })
-      fireEvent.submit(form)
-      expect(screen.queryByText(/Please enter a duration between 5 and 300 seconds/i)).toBeNull()
+      // Select 45 seconds from the dropdown options
+      fireEvent.change(timerSelect, { target: { value: '45' } })
       expect(onSetTimerDuration).toHaveBeenCalledWith(45)
+
+      // Select 60 seconds
+      fireEvent.change(timerSelect, { target: { value: '60' } })
+      expect(onSetTimerDuration).toHaveBeenCalledWith(60)
     })
   })
 

@@ -84,22 +84,13 @@ describe('LMS 4.0 Incremental Updates', () => {
         />,
       )
 
-      // Timer editor is visible in hidden state
-      expect(screen.getByText(/Question Timer Duration:/i)).toBeDefined()
-      expect(screen.queryByText(/30s configured/i)).toBeNull()
-
-      // Quick presets are available (10s, 30s, 60s)
-      const preset60 = screen.getByRole('button', { name: '60s' })
-      expect(preset60).toBeDefined()
-      fireEvent.click(preset60)
+      // Expand confidential settings to view timer dropdown
+      const expandBtn = screen.getByRole('button', { name: /expand settings/i })
+      fireEvent.click(expandBtn)
+      const timerSelect = screen.getByTitle('Question Timer Duration')
+      expect(timerSelect).toBeDefined()
+      fireEvent.change(timerSelect, { target: { value: '60' } })
       expect(onSetTimerDuration).toHaveBeenCalledWith(60)
-
-      // Custom duration input with Apply button
-      const customInput = screen.getByLabelText(/Custom Duration \(sec\):/i) as HTMLInputElement
-      fireEvent.change(customInput, { target: { value: '25' } })
-      const applyBtn = screen.getByRole('button', { name: 'Apply' })
-      fireEvent.click(applyBtn)
-      expect(onSetTimerDuration).toHaveBeenCalledWith(25)
 
       // Question text must NOT be visible before display
       expect(screen.queryByText(sampleQuestion.questionText)).toBeNull()
