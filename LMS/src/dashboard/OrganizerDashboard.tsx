@@ -21,7 +21,9 @@ import {
   TimerStatus,
   QuestionDomain,
   QuestionDifficulty,
+  TeamStatus,
 } from '../engine/types'
+import { isTeamAlive } from '../engine/elimination'
 import type {
   GameState,
   MemberId,
@@ -710,6 +712,19 @@ export const OrganizerDashboard: React.FC = () => {
   }
 
   const handleConfirmQualification = () => {
+    if (state) {
+      const survivingTeams = state.teams.filter(
+        (t) => t.status !== TeamStatus.Eliminated && isTeamAlive(t),
+      )
+      try {
+        localStorage.setItem(
+          'lms4_round1_qualified_teams',
+          JSON.stringify(survivingTeams.map((t) => ({ id: t.id, name: t.name }))),
+        )
+      } catch {
+        // ignore storage errors
+      }
+    }
     executeAction({
       type: ActionType.ConfirmQualification,
       timestamp: new Date().toISOString(),
@@ -819,6 +834,14 @@ export const OrganizerDashboard: React.FC = () => {
             >
               New Game
             </button>
+
+            <a
+              href="/round2"
+              className="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+              title="Go to Round 2 (Bidding Arena)"
+            >
+              <span>🎯</span> Round 2 ➔
+            </a>
           </div>
         </div>
 

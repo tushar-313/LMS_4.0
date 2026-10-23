@@ -117,13 +117,21 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
       </div>
 
       {isQualificationReady && (
-        <div className="mb-4 p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs font-bold text-emerald-900 flex items-center justify-between">
+        <div className="mb-4 p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs font-bold text-emerald-900 flex flex-wrap items-center justify-between gap-2">
           <span>
             QUALIFICATION THRESHOLD REACHED: Only {aliveTeams.length} surviving teams remain!
           </span>
-          <span className="text-[11px] font-normal text-emerald-700">
-            Organiser confirmation required to finalize.
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-normal text-emerald-700">
+              Organiser confirmation required to finalize.
+            </span>
+            <a
+              href="/round2"
+              className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-extrabold shadow-sm flex items-center gap-1 cursor-pointer"
+            >
+              <span>🎯</span> Go to Round 2 ➔
+            </a>
+          </div>
         </div>
       )}
 
