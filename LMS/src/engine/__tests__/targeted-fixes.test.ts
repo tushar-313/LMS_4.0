@@ -83,6 +83,45 @@ describe('Manual Controls & Core Flow Verification', () => {
     expect(turn.timer.status).toBe(TimerStatus.Running)
   })
 
+  it('2b. Choose Question: team selects one of the two displayed questions to start timer and proceed', () => {
+    const { state } = setupGameWithTurn()
+    const q2 = bank.questions[1]!
+
+    // Display two questions
+    const displayRes = applyAction(state, {
+      type: ActionType.DisplayTwoQuestions,
+      secondQuestionId: q2.id,
+      timestamp: '2026-10-19T10:00:05.000Z',
+    })
+    expect(displayRes.success).toBe(true)
+
+    // Cannot choose an invalid question ID not in the displayed pair
+    const invalidChoose = applyAction(displayRes.state, {
+      type: ActionType.ChooseQuestion,
+      chosenQuestionId: 'non_existent_q' as any,
+      timestamp: '2026-10-19T10:00:06.000Z',
+    })
+    expect(invalidChoose.success).toBe(false)
+    if (!invalidChoose.success) {
+      expect(invalidChoose.errors[0]).toContain('does not match any displayed question')
+    }
+
+    // Team chooses Question 2
+    const chooseRes = applyAction(displayRes.state, {
+      type: ActionType.ChooseQuestion,
+      chosenQuestionId: q2.id,
+      timestamp: '2026-10-19T10:00:10.000Z',
+    })
+    expect(chooseRes.success).toBe(true)
+    const turn = chooseRes.state.currentTurn!
+    expect(turn.currentQuestionId).toBe(q2.id)
+    expect(turn.secondQuestionId).toBeNull()
+    expect(turn.phase).toBe(TurnPhase.QuestionActive)
+    expect(turn.questionRevealed).toBe(true)
+    expect(turn.timer.status).toBe(TimerStatus.Running)
+    expect(turn.timer.remainingMs).toBe(turn.timer.totalDurationMs)
+  })
+
   it('3. Edit Timer: safely updates duration during the event when running or paused', () => {
     const { state } = setupGameWithTurn()
     const displayRes = applyAction(state, {

@@ -405,7 +405,7 @@ export const OrganizerDashboard: React.FC = () => {
     })
   }
 
-  const handleDisplayTwoQuestions = () => {
+  const handleDisplayTwoQuestions = async () => {
     setIsQuestionFullScreen(true)
     const filter = {
       domain: state?.activeDomain,
@@ -419,9 +419,23 @@ export const OrganizerDashboard: React.FC = () => {
       })
       return
     }
-    executeAction({
+    await executeAction({
       type: ActionType.DisplayTwoQuestions,
       secondQuestionId: q2Selection.question.id,
+      nowMs: Date.now(),
+      timestamp: new Date().toISOString(),
+    })
+    await executeAction({
+      type: ActionType.PauseTimer,
+      nowMs: Date.now(),
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  const handleChooseQuestion = (chosenQuestionId: string) => {
+    executeAction({
+      type: ActionType.ChooseQuestion,
+      chosenQuestionId,
       nowMs: Date.now(),
       timestamp: new Date().toISOString(),
     })
@@ -525,11 +539,13 @@ export const OrganizerDashboard: React.FC = () => {
     })
   }
 
-  const handleExpireTimer = () => {
-    executeAction({
+  const handleExpireTimer = async () => {
+    await executeAction({
       type: ActionType.ExpireTimer,
       timestamp: new Date().toISOString(),
     })
+    setIsQuestionFullScreen(false)
+    setIsWheelFullScreen(true)
   }
 
   const handleLockAnswer = async (answerText: string, isCorrect: boolean) => {
@@ -766,6 +782,7 @@ export const OrganizerDashboard: React.FC = () => {
   const isAnswerWrongOrElim =
     currentTurn?.phase === TurnPhase.AnswerWrong ||
     currentTurn?.phase === TurnPhase.EliminationPending ||
+    currentTurn?.phase === TurnPhase.TimerExpired ||
     (currentTurn?.phase === TurnPhase.TurnComplete && currentTurn?.answerJudgment === false)
   const isAnyFullScreen =
     isRound1 && (isQuestionFullScreen || (Boolean(isAnswerWrongOrElim) && isWheelFullScreen))
@@ -1061,6 +1078,7 @@ export const OrganizerDashboard: React.FC = () => {
                 onChangeDifficulty={(diff) => handleSetGlobalFilters(currentDomain, diff)}
                 onDisplayQuestion={handleDisplayQuestion}
                 onDisplayTwoQuestions={handleDisplayTwoQuestions}
+                onChooseQuestion={handleChooseQuestion}
                 onSkipQuestion={handleSkipQuestion}
                 onPassQuestion={handlePassQuestion}
                 onLockAnswer={handleLockAnswer}

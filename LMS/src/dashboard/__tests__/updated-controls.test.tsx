@@ -108,6 +108,7 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
     const q1 = bank.questions[0]!
     const q2 = bank.questions[1]!
     const onLockAnswer = vi.fn()
+    const onChooseQuestion = vi.fn()
 
     render(
       <QuestionViewer
@@ -120,6 +121,7 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
         answerJudgment={null}
         onDisplayQuestion={vi.fn()}
         onDisplayTwoQuestions={vi.fn()}
+        onChooseQuestion={onChooseQuestion}
         onSkipQuestion={vi.fn()}
         onLockAnswer={onLockAnswer}
       />,
@@ -131,29 +133,29 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
     expect(screen.getByText(q1.questionText)).toBeInTheDocument()
     expect(screen.getByText(q2.questionText)).toBeInTheDocument()
 
-    // Select an option for Question 1
+    // Options are NOT displayed yet in choice mode
+    expect(screen.queryByText(q1.options[0]!)).not.toBeInTheDocument()
+    expect(screen.queryByText(q2.options[0]!)).not.toBeInTheDocument()
+
+    // Pick buttons exist for both questions
+    const pickQ1Btn = screen.getByRole('button', { name: /Pick Question 1 & Start Timer/i })
+    const pickQ2Btn = screen.getByRole('button', { name: /Pick Question 2 & Start Timer/i })
+    expect(pickQ1Btn).toBeInTheDocument()
+    expect(pickQ2Btn).toBeInTheDocument()
+
+    // Clicking Pick Question 1 reveals Question 1 with options and calls onChooseQuestion
+    fireEvent.click(pickQ1Btn)
+    expect(onChooseQuestion).toHaveBeenCalledWith(q1.id)
+
+    // Options for Question 1 are now displayed
     const q1Opt = screen.getByText(q1.options[0]!).closest('button')!
+    expect(q1Opt).toBeInTheDocument()
     fireEvent.click(q1Opt)
 
-    // Select an option for Question 2
-    const q2Opt = screen.getByText(q2.options[0]!).closest('button')!
-    fireEvent.click(q2Opt)
-
-    // Both Check Answer buttons are available
-    const checkBtns = screen.getAllByRole('button', { name: /Check Answer/i })
-    expect(checkBtns).toHaveLength(2)
-
-    // Click Check Answer on Question 1
-    fireEvent.click(checkBtns[0]!)
-    // Q1 Result is revealed
-    expect(screen.getByText(/Said:\s*"/i)).toBeInTheDocument()
-
-    // Click Check Answer on Question 2
-    fireEvent.click(checkBtns[1]!)
-
-    // Lock Q1 as Turn Result
-    const lockQ1Btn = screen.getByRole('button', { name: /Confirm Q1 as Turn Result/i })
-    fireEvent.click(lockQ1Btn)
+    // Lock Answer button is available
+    const lockBtn = screen.getByRole('button', { name: /Lock Answer/i })
+    expect(lockBtn).toBeInTheDocument()
+    fireEvent.click(lockBtn)
     expect(onLockAnswer).toHaveBeenCalledTimes(1)
   })
 })
@@ -367,6 +369,9 @@ describe('3. End-to-End Session Persistence & Eligibility with New Controls', ()
         onOpenCustomQuestion={onOpenCustomQuestion}
       />,
     )
+
+    const expandBtn = screen.queryByRole('button', { name: /Expand Settings/i })
+    if (expandBtn) fireEvent.click(expandBtn)
 
     const customBtn = screen.getByRole('button', { name: /Type Custom Question/i })
     expect(customBtn).toBeInTheDocument()

@@ -102,6 +102,12 @@ export interface DisplayTwoQuestionsAction extends BaseAction {
   readonly nowMs?: number
 }
 
+export interface ChooseQuestionAction extends BaseAction {
+  readonly type: ActionType.ChooseQuestion
+  readonly chosenQuestionId: QuestionId
+  readonly nowMs?: number
+}
+
 export interface SkipQuestionAction extends BaseAction {
   readonly type: ActionType.SkipQuestion
 }
@@ -220,6 +226,7 @@ export type EngineAction =
   | AssignQuestionAction
   | DisplayQuestionAction
   | DisplayTwoQuestionsAction
+  | ChooseQuestionAction
   | SkipQuestionAction
   | PassQuestionAction
   | ProceedToSecondQuestionAction
@@ -346,6 +353,23 @@ export function validateAction(
         errors.push('Cannot display two questions: secondQuestionId is required.')
       } else if (action.secondQuestionId === (action.firstQuestionId ?? state.currentTurn.currentQuestionId)) {
         errors.push('Cannot display two questions: second question cannot be identical to the first question.')
+      }
+      break
+
+    case ActionType.ChooseQuestion:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot choose question in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot choose question: no turn is currently active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot choose question: current turn is already completed.')
+      } else if (!action.chosenQuestionId) {
+        errors.push('Cannot choose question: chosenQuestionId is required.')
+      } else if (
+        action.chosenQuestionId !== state.currentTurn.currentQuestionId &&
+        action.chosenQuestionId !== state.currentTurn.secondQuestionId
+      ) {
+        errors.push('Cannot choose question: chosen question does not match any displayed question.')
       }
       break
 
@@ -819,6 +843,64 @@ export function applyAction(
       }
     }
 
+    case ActionType.ChooseQuestion: {
+      if (!state.currentTurn) {
+        return { success: false, state, errors: ['No active turn'] }
+      }
+
+      const chosenQId = action.chosenQuestionId
+      const durationMs = state.currentTurn.timer.totalDurationMs || state.defaultTimerDurationMs
+      const runningTimer = startTimer(createTimerState(durationMs), action.nowMs ?? nowMs)
+
+      const updatedTurn: TurnState = {
+        ...state.currentTurn,
+        currentQuestionId: chosenQId,
+        secondQuestionId: null,
+        questionRevealed: true,
+        phase: TurnPhase.QuestionActive,
+        timer: runningTimer,
+        submittedAnswer: null,
+        answerJudgment: null,
+      }
+
+      const events: GameEvent[] = [
+        {
+          id: createEventId(),
+          timestamp,
+          turnNumber: state.currentTurn.turnNumber,
+          type: GameEventType.QuestionRevealed,
+          payload: {
+            turnNumber: state.currentTurn.turnNumber,
+            teamId: state.currentTurn.activeTeamId,
+            chosenQuestionId: chosenQId,
+          },
+          description: `Question chosen from options and timer started for ${state.currentTurn.activeTeamId}.`,
+        },
+        {
+          id: createEventId(),
+          timestamp,
+          turnNumber: state.currentTurn.turnNumber,
+          type: GameEventType.TimerStarted,
+          payload: {
+            durationMs: runningTimer.totalDurationMs,
+            deadlineMs: runningTimer.deadlineMs,
+          },
+          description: `Timer started (${Math.round(runningTimer.totalDurationMs / 1000)}s).`,
+        },
+      ]
+
+      return {
+        success: true,
+        state: {
+          ...state,
+          currentTurn: updatedTurn,
+          eventHistory: [...state.eventHistory, ...events],
+        },
+        events,
+        warnings: validation.warnings,
+      }
+    }
+
     case ActionType.SkipQuestion: {
       const result = skipTurn(state, timestamp)
       if (!result.success) {
@@ -1081,7 +1163,6 @@ export function applyAction(
 
       const nextState: GameState = {
         ...state,
-        defaultTimerDurationMs: newDurationMs,
         currentTurn: updatedTurn,
         eventHistory: [...state.eventHistory, event],
       }

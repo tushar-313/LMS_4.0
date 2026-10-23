@@ -94,6 +94,15 @@ export interface QuestionFilter {
   difficulty?: string
 }
 
+export function normalizeDomain(domain: string): string {
+  const s = domain.trim().toLowerCase().replace(/[\s\/-]+/g, '_')
+  if (s === 'cpdsa') return 'cp_dsa'
+  if (s === 'aiml') return 'ai_ml'
+  if (s === 'webdev') return 'web_dev'
+  if (s === 'techtrivia') return 'tech_trivia'
+  return s
+}
+
 export function selectRandomQuestion(
   bank: QuestionBankState,
   randomSourceOrFilter?: RandomSource | QuestionFilter,
@@ -131,8 +140,9 @@ export function selectRandomQuestion(
 
   // Filter by Domain (if specified and not 'all')
   if (filter?.domain && filter.domain.trim() !== '' && filter.domain.toLowerCase() !== 'all') {
+    const targetDomain = normalizeDomain(filter.domain)
     candidates = candidates.filter(
-      (q) => q.domain.toLowerCase() === filter.domain!.trim().toLowerCase(),
+      (q) => normalizeDomain(q.domain) === targetDomain,
     )
   }
 
@@ -265,16 +275,22 @@ export function deriveUsedQuestionIdsFromState(state: {
 
   // 1. From event history
   for (const event of state.eventHistory) {
-    if ((event.type === 'question_assigned' || event.type === 'second_chance_granted' || event.type === 'question_revealed') && event.payload && typeof event.payload.questionId === 'string') {
-      ids.add(event.payload.questionId)
-    }
-    if (event.type === 'question_skipped' && event.payload) {
-      if (typeof event.payload.questionId === 'string') ids.add(event.payload.questionId)
-      if (typeof event.payload.skippedQuestionId === 'string') ids.add(event.payload.skippedQuestionId)
-      if (typeof event.payload.secondQuestionId === 'string') ids.add(event.payload.secondQuestionId)
-    }
-    if (event.type === 'two_questions_displayed' && event.payload && typeof event.payload.secondQuestionId === 'string') {
-      ids.add(event.payload.secondQuestionId)
+    if (event.payload) {
+      if (typeof event.payload.questionId === 'string') {
+        ids.add(event.payload.questionId)
+      }
+      if (typeof event.payload.firstQuestionId === 'string') {
+        ids.add(event.payload.firstQuestionId)
+      }
+      if (typeof event.payload.secondQuestionId === 'string') {
+        ids.add(event.payload.secondQuestionId)
+      }
+      if (typeof event.payload.skippedQuestionId === 'string') {
+        ids.add(event.payload.skippedQuestionId)
+      }
+      if (typeof event.payload.nextQuestionId === 'string') {
+        ids.add(event.payload.nextQuestionId)
+      }
     }
   }
 

@@ -116,6 +116,7 @@ interface WheelSectionProps {
   isPassedTurn?: boolean
   activePassedQuestionIndex?: 1 | 2
   onProceedToSecondQuestion?: () => void
+  defaultControlsExpanded?: boolean
   disabled?: boolean
 }
 
@@ -133,8 +134,10 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   isPassedTurn,
   activePassedQuestionIndex = 1,
   onProceedToSecondQuestion,
+  defaultControlsExpanded,
   disabled,
 }) => {
+  const [isControlsExpanded, setIsControlsExpanded] = useState<boolean>(defaultControlsExpanded ?? false)
   const [wheelRotation, setWheelRotation] = useState<number>(0)
   const [isSpinning, setIsSpinning] = useState(false)
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
@@ -489,90 +492,127 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
           </div>
         </div>
 
-        {/* Right: Quick Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Compact manual eliminate */}
-          {!isTurnComplete && aliveMembers.length > 0 && (
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1">
-              <select
-                value={manualMemberId}
-                onChange={(e) => setManualMemberId(e.target.value)}
-                disabled={disabled || aliveMembers.length === 0}
-                className="px-2 py-1 text-xs font-semibold rounded bg-white border border-slate-300 text-slate-800 focus:outline-none focus:ring-1 focus:ring-red-500 shadow-2xs"
-              >
-                <option value="">Manual Eliminate...</option>
-                {aliveMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+        {/* Right: Quick Action Controls (Collapsible Navbar) */}
+        {!isControlsExpanded ? (
+          <div className="flex items-center gap-1.5">
+            {isTurnComplete && (
               <button
                 type="button"
-                disabled={disabled || !manualMemberId}
-                onClick={handleManualEliminate}
-                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-extrabold text-xs rounded transition-all cursor-pointer active:scale-95 shadow-2xs"
-              >
-                Eliminate
-              </button>
-            </div>
-          )}
-
-          {!isTurnComplete && !secondChanceUsed && onSecondChance && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onSecondChance}
-              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
-            >
-              <span>↺</span> Second Chance
-            </button>
-          )}
-
-          {!isTurnComplete && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `Apply No Elimination for ${activeTeam.name}? No members will be eliminated, and you may proceed to the next turn.`,
-                  )
-                ) {
-                  clearPendingWheelResult(gameId, turnNumber)
+                disabled={disabled}
+                onClick={() => {
                   setFullScreen(false)
-                  onNoElimination()
-                }
-              }}
-              className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-colors cursor-pointer"
-            >
-              No Elimination
-            </button>
-          )}
-
-          {isTurnComplete && (
+                  onCompleteTurn()
+                }}
+                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all cursor-pointer"
+              >
+                Start Next Turn →
+              </button>
+            )}
             <button
               type="button"
-              disabled={disabled}
-              onClick={() => {
-                setFullScreen(false)
-                onCompleteTurn()
-              }}
-              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all cursor-pointer"
+              onClick={() => setIsControlsExpanded(true)}
+              className="p-1 px-2.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white/90 hover:bg-slate-100 text-slate-500 hover:text-slate-800 shadow-2xs transition-all flex items-center cursor-pointer active:scale-95"
+              title="Expand Controls"
+              aria-label="Expand Controls"
             >
-              Start Next Turn →
+              <span className="text-[10px] leading-none text-slate-400">▼</span>
             </button>
-          )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 animate-in fade-in duration-150">
+            <button
+              type="button"
+              onClick={() => setIsControlsExpanded(false)}
+              className="p-1.5 px-2.5 text-xs font-bold rounded-lg border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 transition-all flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95"
+              title="Collapse Controls"
+              aria-label="Collapse Controls"
+            >
+              <span className="text-[10px] leading-none">▲</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setFullScreen(!isFullScreen)}
-            className="p-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-            title={isFullScreen ? 'Exit Full Screen' : 'Enter Full Screen'}
-          >
-            {isFullScreen ? '⤓' : '⛶'}
-          </button>
-        </div>
+            {/* Compact manual eliminate */}
+            {!isTurnComplete && aliveMembers.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1">
+                <select
+                  value={manualMemberId}
+                  onChange={(e) => setManualMemberId(e.target.value)}
+                  disabled={disabled || aliveMembers.length === 0}
+                  className="px-2 py-1 text-xs font-semibold rounded bg-white border border-slate-300 text-slate-800 focus:outline-none focus:ring-1 focus:ring-red-500 shadow-2xs"
+                >
+                  <option value="">Manual Eliminate...</option>
+                  {aliveMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={disabled || !manualMemberId}
+                  onClick={handleManualEliminate}
+                  className="px-2.5 py-1 bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-extrabold text-xs rounded transition-all cursor-pointer active:scale-95 shadow-2xs"
+                >
+                  Eliminate
+                </button>
+              </div>
+            )}
+
+            {!isTurnComplete && !secondChanceUsed && onSecondChance && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onSecondChance}
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+              >
+                <span>↺</span> Second Chance
+              </button>
+            )}
+
+            {!isTurnComplete && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Apply No Elimination for ${activeTeam.name}? No members will be eliminated, and you may proceed to the next turn.`,
+                    )
+                  ) {
+                    clearPendingWheelResult(gameId, turnNumber)
+                    setFullScreen(false)
+                    onNoElimination()
+                  }
+                }}
+                className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-colors cursor-pointer"
+              >
+                No Elimination
+              </button>
+            )}
+
+            {isTurnComplete && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  setFullScreen(false)
+                  onCompleteTurn()
+                }}
+                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all cursor-pointer"
+              >
+                Start Next Turn →
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setFullScreen(!isFullScreen)}
+              className="p-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+              title={isFullScreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+            >
+              {isFullScreen ? '⤓' : '⛶'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ─── Main Viewport Area: Spin the Wheel Dominates the Screen ─── */}

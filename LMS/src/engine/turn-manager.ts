@@ -29,6 +29,7 @@ import type {
 import { createEventId, now } from './id-factory'
 import { createTimerState, stopTimer } from './timer-engine'
 import { isTeamAlive } from './elimination'
+import { DEFAULT_TIMER_DURATION_MS } from './constants'
 
 // ─── Turn Order & Eligibility ───────────────────────────────────────────────
 
@@ -187,7 +188,7 @@ export function startTurn(
   }
 
   const turnNumber = (state.currentTurn?.turnNumber ?? 0) + 1
-  const timerDurationMs = state.defaultTimerDurationMs
+  const timerDurationMs = DEFAULT_TIMER_DURATION_MS
 
   const hasPassedQuestion = Boolean(state.pendingPassedQuestionId)
   const newTurn: TurnState = {
@@ -236,6 +237,7 @@ export function startTurn(
 
   const newState: GameState = {
     ...state,
+    defaultTimerDurationMs: DEFAULT_TIMER_DURATION_MS,
     currentTurn: newTurn,
     turnOrderIndex: nextOrderIndex,
     pendingPassedQuestionId: null,

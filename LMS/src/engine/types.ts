@@ -331,6 +331,7 @@ export enum ActionType {
   AssignQuestion = 'assign_question',
   DisplayQuestion = 'display_question',
   DisplayTwoQuestions = 'display_two_questions',
+  ChooseQuestion = 'choose_question',
   SkipQuestion = 'skip_question',
   PassQuestion = 'pass_question',
   ProceedToSecondQuestion = 'proceed_to_second_question',
