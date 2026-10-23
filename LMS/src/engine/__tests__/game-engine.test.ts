@@ -263,5 +263,40 @@ describe('Game Engine (Central Dispatcher & Validator)', () => {
       const qualEvents = state.eventHistory.filter((e) => e.type === 'team_qualified')
       expect(qualEvents).toHaveLength(5)
     })
+
+    it('adds seconds to the timer via AddTimerSeconds action', () => {
+      let state = createInitialState({ teamCount: 6, membersPerTeam: 2 })
+      state = applyAction(state, {
+        type: ActionType.StartGame,
+        timestamp: new Date().toISOString(),
+      }).state
+      state = applyAction(state, {
+        type: ActionType.StartTurn,
+        timestamp: new Date().toISOString(),
+      }).state
+
+      const nowMs = 1700000000000
+      state = applyAction(state, {
+        type: ActionType.StartTimer,
+        nowMs,
+        timestamp: new Date().toISOString(),
+      }).state
+
+      const initialDeadline = state.currentTurn?.timer.deadlineMs!
+      const initialRemaining = state.currentTurn?.timer.remainingMs!
+
+      // Add 60 seconds
+      const addRes = applyAction(state, {
+        type: ActionType.AddTimerSeconds,
+        seconds: 60,
+        nowMs,
+        timestamp: new Date().toISOString(),
+      })
+
+      expect(addRes.success).toBe(true)
+      state = addRes.state
+      expect(state.currentTurn?.timer.remainingMs).toBe(initialRemaining + 60_000)
+      expect(state.currentTurn?.timer.deadlineMs).toBe(initialDeadline + 60_000)
+    })
   })
 })

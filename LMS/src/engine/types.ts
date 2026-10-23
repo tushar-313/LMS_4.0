@@ -151,6 +151,22 @@ export interface TurnState {
   answerJudgment: boolean | null
   /** History of judgments for questions answered on this turn */
   turnQuestionResults?: Array<{ questionId: QuestionId; isCorrect: boolean }>
+  /** Whether this turn received a passed question from previous team */
+  isPassedTurn?: boolean
+  /** ID of the team who passed the question */
+  passedFromTeamId?: TeamId | null
+  /** Name of the team who passed the question */
+  passedFromTeamName?: string | null
+  /** ID of the passed question */
+  passedQuestionId?: QuestionId | null
+  /** ID of this team's own question */
+  ownQuestionId?: QuestionId | null
+  /** Which question is currently active on a passed turn (1 = passed, 2 = own) */
+  activeQuestionIndex?: 1 | 2
+  /** Recorded result for question 1 on passed turn */
+  q1Result?: { answer: string; isCorrect: boolean } | null
+  /** Recorded result for question 2 on passed turn */
+  q2Result?: { answer: string; isCorrect: boolean } | null
 }
 
 // ─── Game Event History ─────────────────────────────────────────────────────
@@ -180,6 +196,8 @@ export enum GameEventType {
   QuestionRevealed = 'question_revealed',
   QuestionAnswered = 'question_answered',
   QuestionSkipped = 'question_skipped',
+  QuestionPassed = 'question_passed',
+  TurnPassed = 'turn_passed',
   QuestionCancelled = 'question_cancelled',
   SecondChanceGranted = 'second_chance_granted',
 
@@ -281,6 +299,13 @@ export interface GameState {
   /** Number of teams that must qualify to end Round 1 */
   qualificationTarget: number
 
+  /** Pending passed question waiting to be received by next team */
+  pendingPassedQuestionId?: QuestionId | null
+  /** ID of the team who passed the question */
+  pendingPassedFromTeamId?: TeamId | null
+  /** Name of the team who passed the question */
+  pendingPassedFromTeamName?: string | null
+
   /** Metadata about the question bank */
   questionBankStats: QuestionBankStats
 }
@@ -307,11 +332,14 @@ export enum ActionType {
   DisplayQuestion = 'display_question',
   DisplayTwoQuestions = 'display_two_questions',
   SkipQuestion = 'skip_question',
+  PassQuestion = 'pass_question',
+  ProceedToSecondQuestion = 'proceed_to_second_question',
   StartTimer = 'start_timer',
   PauseTimer = 'pause_timer',
   ResumeTimer = 'resume_timer',
   ExpireTimer = 'expire_timer',
   SetTimerDuration = 'set_timer_duration',
+  AddTimerSeconds = 'add_timer_seconds',
   SubmitAnswer = 'submit_answer',
   JudgeAnswer = 'judge_answer',
   SecondChance = 'second_chance',

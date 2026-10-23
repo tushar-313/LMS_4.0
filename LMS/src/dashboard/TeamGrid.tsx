@@ -10,6 +10,7 @@ import React, { useState } from 'react'
 import { MemberStatus, TeamStatus } from '../engine/types'
 import type { GameState, Member, Team } from '../engine/types'
 import { getEligibleAliveTeams } from '../engine/qualification'
+import { getMemberDisplayName } from './WheelSection'
 
 interface TeamGridProps {
   state: GameState
@@ -188,17 +189,20 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
                     icon = '🛡'
                   }
 
+                  const cleanName = getMemberDisplayName(m.name, team.name)
+
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      aria-label={`${m.name} (${m.status}) — Click to change status`}
                       title={`${m.name} (${m.status}) — Click to change status`}
                       onClick={() => setTargetMemberInfo({ member: m, team })}
                       disabled={disabled}
                       className={`px-2.5 py-1 rounded-md text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs ${badge}`}
                     >
                       <span className="text-[10px]">{icon}</span>
-                      <span className="whitespace-nowrap">{m.name}</span>
+                      <span className="whitespace-nowrap">{cleanName}</span>
                     </button>
                   )
                 })}
@@ -350,7 +354,7 @@ export const TeamGrid: React.FC<TeamGridProps> = ({
                   >
                     {activeSelectedTeam.members.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} — [{m.status === MemberStatus.Eliminated ? 'Eliminated' : 'Alive'}]
+                        {getMemberDisplayName(m.name, activeSelectedTeam.name)} — [{m.status === MemberStatus.Eliminated ? 'Eliminated' : 'Alive'}]
                       </option>
                     ))}
                   </select>

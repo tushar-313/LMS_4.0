@@ -440,10 +440,70 @@ export const OrganizerDashboard: React.FC = () => {
     }
   }
 
+  const handlePassQuestion = async () => {
+    setIsWheelFullScreen(false)
+    const success = await executeAction({
+      type: ActionType.PassQuestion,
+      timestamp: new Date().toISOString(),
+    })
+    if (success) {
+      setNotification({
+        type: 'info',
+        message: 'Question passed to next team! Current team completed turn with no elimination.',
+      })
+    }
+  }
+
+  const handleProceedToSecondQuestion = async () => {
+    setIsWheelFullScreen(false)
+    setIsQuestionFullScreen(true)
+    try {
+      if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {})
+      }
+    } catch {}
+
+    let q2Id = currentTurn?.secondQuestionId
+    if (!q2Id) {
+      const filter = {
+        domain: state?.activeDomain,
+        difficulty: state?.activeDifficulty,
+      }
+      const q2Selection = selectRandomQuestion(bank, filter)
+      if (q2Selection.success) {
+        q2Id = q2Selection.question.id
+      }
+    }
+
+    if (!q2Id) {
+      setNotification({
+        type: 'error',
+        message: 'No available question found for Question 2 in active bank.',
+      })
+      return
+    }
+
+    await executeAction({
+      type: ActionType.ProceedToSecondQuestion,
+      secondQuestionId: q2Id,
+      nowMs: Date.now(),
+      timestamp: new Date().toISOString(),
+    })
+  }
+
   const handleSetTimerDuration = (seconds: number) => {
     executeAction({
       type: ActionType.SetTimerDuration,
       durationSeconds: seconds,
+      nowMs: Date.now(),
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  const handleAddTimerSeconds = (seconds: number = 60) => {
+    executeAction({
+      type: ActionType.AddTimerSeconds,
+      seconds,
       nowMs: Date.now(),
       timestamp: new Date().toISOString(),
     })
@@ -604,11 +664,6 @@ export const OrganizerDashboard: React.FC = () => {
   }
 
   const handleEliminateMember = (memberId: string) => {
-    setIsQuestionFullScreen(false)
-    setIsWheelFullScreen(false)
-    if (typeof document !== 'undefined' && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {})
-    }
     executeAction({
       type: ActionType.EliminateMember,
       memberId: memberId as MemberId,
@@ -712,11 +767,14 @@ export const OrganizerDashboard: React.FC = () => {
     currentTurn?.phase === TurnPhase.AnswerWrong ||
     currentTurn?.phase === TurnPhase.EliminationPending ||
     (currentTurn?.phase === TurnPhase.TurnComplete && currentTurn?.answerJudgment === false)
+  const isAnyFullScreen =
+    isRound1 && (isQuestionFullScreen || (Boolean(isAnswerWrongOrElim) && isWheelFullScreen))
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 font-sans pb-12">
+    <div className={`min-h-screen bg-slate-100 text-slate-900 font-sans ${isAnyFullScreen ? '' : 'pb-12'}`}>
       {/* Top Navigation Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+      {!isAnyFullScreen && (
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
@@ -826,9 +884,10 @@ export const OrganizerDashboard: React.FC = () => {
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+      <main className={isAnyFullScreen ? 'w-full h-full' : 'max-w-7xl mx-auto px-4 py-6 space-y-6'}>
         {/* Error Alert */}
         {notification && notification.type === 'error' && (
           <div className="p-3.5 rounded-lg border text-xs flex items-center justify-between bg-red-50 border-red-300 text-red-800">
@@ -874,72 +933,104 @@ export const OrganizerDashboard: React.FC = () => {
         {isRound1 && (
           <>
             {/* Turn Operation Bar */}
-            <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Current Turn Control:
-                </span>
-                {activeTeam ? (
-                  <span className="text-base font-extrabold text-slate-900">
-                    Turn {currentTurn?.turnNumber}: {activeTeam.name}
+            {!isAnyFullScreen && (
+              <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Current Turn Control:
                   </span>
-                ) : (
-                  <span className="text-sm text-slate-500 italic">No turn in progress</span>
-                )}
+                  {activeTeam ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-extrabold text-slate-900">
+                        Turn {currentTurn?.turnNumber}: {activeTeam.name}
+                      </span>
+                      {currentTurn?.isPassedTurn && (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-black bg-purple-100 text-purple-800 border border-purple-300">
+                          {currentTurn.activeQuestionIndex === 2
+                            ? '🔁 Passed Turn: Q2 (Own Question)'
+                            : `🔁 Passed Turn: Q1 (Passed from ${currentTurn.passedFromTeamName || 'Prev Team'})`}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-sm text-slate-500 italic">No turn in progress</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {isRound1 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomModal(true)}
+                      className="px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs rounded-lg border border-teal-200 transition-colors flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <span>✍️</span> Type Custom Question
+                    </button>
+                  )}
+
+                  {isTurnActive && !currentTurn?.isPassedTurn && (
+                    <button
+                      type="button"
+                      onClick={handlePassQuestion}
+                      className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 shadow-2xs"
+                      title="Pass Question to Next Team (No Elimination for Current Team)"
+                    >
+                      <span>🔁</span> Pass It On
+                    </button>
+                  )}
+
+                  {currentTurn?.isPassedTurn && currentTurn?.activeQuestionIndex === 1 && (currentTurn?.answerJudgment !== null || currentTurn?.phase === TurnPhase.EliminationPending) && (
+                    <button
+                      type="button"
+                      onClick={handleProceedToSecondQuestion}
+                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all hover:scale-105 flex items-center gap-1.5"
+                    >
+                      <span>🎯</span> Proceed to Question 2 (Own Question) →
+                    </button>
+                  )}
+
+                  {isTurnActive && !isQuestionFullScreen && (
+                    <button
+                      type="button"
+                      onClick={() => setIsQuestionFullScreen(true)}
+                      className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <span>⛶</span> Go to Question Screen
+                    </button>
+                  )}
+
+                  {isAnswerWrongOrElim && isTurnActive && !isWheelFullScreen && (
+                    <button
+                      type="button"
+                      onClick={() => setIsWheelFullScreen(true)}
+                      className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 shadow-2xs"
+                    >
+                      <span>🎡</span> Show Wheel in Full Screen
+                    </button>
+                  )}
+
+                  {isTurnActive && (
+                    <button
+                      type="button"
+                      onClick={handleCompleteTurn}
+                      className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+                    >
+                      <span>✓</span> Complete Turn
+                    </button>
+                  )}
+
+                  {(!currentTurn || currentTurn.phase === TurnPhase.TurnComplete) && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartTurn()}
+                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-lg shadow-sm transition-colors"
+                    >
+                      Start Next Team Turn
+                    </button>
+                  )}
+                </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                {isRound1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomModal(true)}
-                    className="px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs rounded-lg border border-teal-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                  >
-                    <span>✍️</span> Type Custom Question
-                  </button>
-                )}
-
-                {isTurnActive && !isQuestionFullScreen && (
-                  <button
-                    type="button"
-                    onClick={() => setIsQuestionFullScreen(true)}
-                    className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                  >
-                    <span>⛶</span> Go to Question Screen
-                  </button>
-                )}
-
-                {isAnswerWrongOrElim && isTurnActive && !isWheelFullScreen && (
-                  <button
-                    type="button"
-                    onClick={() => setIsWheelFullScreen(true)}
-                    className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                  >
-                    <span>🎡</span> Show Wheel in Full Screen
-                  </button>
-                )}
-
-                {isTurnActive && (
-                  <button
-                    type="button"
-                    onClick={handleCompleteTurn}
-                    className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
-                  >
-                    <span>✓</span> Complete Turn
-                  </button>
-                )}
-
-                {(!currentTurn || currentTurn.phase === TurnPhase.TurnComplete) && (
-                  <button
-                    type="button"
-                    onClick={() => handleStartTurn()}
-                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-lg shadow-sm transition-colors"
-                  >
-                    Start Next Team Turn
-                  </button>
-                )}
-              </div>
-            </div>
+            )}
 
             {/* Full-Screen Question Viewer */}
             {isQuestionFullScreen && (
@@ -971,11 +1062,17 @@ export const OrganizerDashboard: React.FC = () => {
                 onDisplayQuestion={handleDisplayQuestion}
                 onDisplayTwoQuestions={handleDisplayTwoQuestions}
                 onSkipQuestion={handleSkipQuestion}
+                onPassQuestion={handlePassQuestion}
                 onLockAnswer={handleLockAnswer}
                 onSecondChance={handleSecondChance}
                 onSelectDifficulty={handleSelectDifficulty}
                 onSetTimerDuration={handleSetTimerDuration}
+                onAddTimerSeconds={handleAddTimerSeconds}
                 onOpenCustomQuestion={() => setShowCustomModal(true)}
+                isPassedTurn={Boolean(currentTurn?.isPassedTurn)}
+                passedFromTeamName={currentTurn?.passedFromTeamName ?? null}
+                activePassedQuestionIndex={currentTurn?.activeQuestionIndex ?? 1}
+                onProceedToSecondQuestion={handleProceedToSecondQuestion}
                 disabled={isSaving}
               />
             )}
@@ -993,20 +1090,25 @@ export const OrganizerDashboard: React.FC = () => {
                 onNoElimination={handleNoElimination}
                 onCompleteTurn={handleCompleteTurn}
                 onStartNextTurn={handleStartNextTurn}
+                isPassedTurn={Boolean(currentTurn?.isPassedTurn)}
+                activePassedQuestionIndex={currentTurn?.activeQuestionIndex ?? 1}
+                onProceedToSecondQuestion={handleProceedToSecondQuestion}
                 disabled={isSaving}
               />
             )}
 
-            {/* Bottom: Team Survival & Qualification Tracker */}
-            <TeamGrid
-              state={state}
-              activeTeamId={activeTeam?.id ?? null}
-              onEliminateMember={handleEliminateMember}
-              onReviveMember={handleReviveMember}
-              onCheckQualification={handleCheckQualification}
-              onConfirmQualification={handleConfirmQualification}
-              disabled={isSaving}
-            />
+            {/* Bottom: Team Survival & Qualification Tracker (only visible in dashboard view, not in full screen presentation mode) */}
+            {!isAnyFullScreen && (
+              <TeamGrid
+                state={state}
+                activeTeamId={activeTeam?.id ?? null}
+                onEliminateMember={handleEliminateMember}
+                onReviveMember={handleReviveMember}
+                onCheckQualification={handleCheckQualification}
+                onConfirmQualification={handleConfirmQualification}
+                disabled={isSaving}
+              />
+            )}
           </>
         )}
 

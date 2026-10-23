@@ -30,6 +30,7 @@ import type {
   MemberId,
   QuestionId,
   TeamId,
+  TimerModifier,
 } from './types'
 import { createEventId, now } from './id-factory'
 import {
@@ -48,11 +49,13 @@ import {
   completeTurn,
   findNextEligibleTeam,
   isValidPhaseTransition,
+  passTurn,
   skipTurn,
   startTurn,
   updateTurnPhase,
 } from './turn-manager'
 import {
+  addTimerModifier,
   createTimerState,
   expireTimer,
   pauseTimer,
@@ -103,6 +106,16 @@ export interface SkipQuestionAction extends BaseAction {
   readonly type: ActionType.SkipQuestion
 }
 
+export interface PassQuestionAction extends BaseAction {
+  readonly type: ActionType.PassQuestion
+}
+
+export interface ProceedToSecondQuestionAction extends BaseAction {
+  readonly type: ActionType.ProceedToSecondQuestion
+  readonly secondQuestionId?: QuestionId
+  readonly nowMs?: number
+}
+
 export interface StartTimerAction extends BaseAction {
   readonly type: ActionType.StartTimer
   readonly nowMs?: number
@@ -127,6 +140,12 @@ export interface SetTimerDurationAction extends BaseAction {
   readonly type: ActionType.SetTimerDuration
   readonly durationSeconds?: number
   readonly durationMs?: number
+  readonly nowMs?: number
+}
+
+export interface AddTimerSecondsAction extends BaseAction {
+  readonly type: ActionType.AddTimerSeconds
+  readonly seconds: number
   readonly nowMs?: number
 }
 
@@ -202,11 +221,14 @@ export type EngineAction =
   | DisplayQuestionAction
   | DisplayTwoQuestionsAction
   | SkipQuestionAction
+  | PassQuestionAction
+  | ProceedToSecondQuestionAction
   | StartTimerAction
   | PauseTimerAction
   | ResumeTimerAction
   | ExpireTimerAction
   | SetTimerDurationAction
+  | AddTimerSecondsAction
   | SubmitAnswerAction
   | JudgeAnswerAction
   | SecondChanceAction
@@ -337,6 +359,28 @@ export function validateAction(
       }
       break
 
+    case ActionType.PassQuestion:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot pass question in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot pass question: no turn is currently active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot pass question: current turn is already completed.')
+      }
+      break
+
+    case ActionType.ProceedToSecondQuestion:
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot proceed to second question in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot proceed to second question: no turn is currently active.')
+      } else if (!state.currentTurn.isPassedTurn) {
+        errors.push('Cannot proceed to second question: current turn is not a passed turn.')
+      } else if (!action.secondQuestionId && !state.currentTurn.secondQuestionId) {
+        errors.push('Cannot proceed to second question: secondQuestionId is not set.')
+      }
+      break
+
     case ActionType.StartTimer:
       if (!state.currentTurn) {
         errors.push('Cannot start timer: no turn is active.')
@@ -377,6 +421,19 @@ export function validateAction(
         errors.push(`Invalid timer duration: ${durSec} seconds. Must be a positive number.`)
       } else if (durSec > 600) {
         errors.push(`Invalid timer duration: ${durSec} seconds. Duration cannot exceed 600 seconds (10 minutes).`)
+      }
+      break
+    }
+
+    case ActionType.AddTimerSeconds: {
+      if (state.phase !== GamePhase.Round1) {
+        errors.push(`Cannot adjust timer in phase "${state.phase}". Must be in "${GamePhase.Round1}".`)
+      } else if (!state.currentTurn) {
+        errors.push('Cannot adjust timer: no turn is active.')
+      } else if (state.currentTurn.phase === TurnPhase.TurnComplete) {
+        errors.push('Cannot adjust timer: current turn is already completed.')
+      } else if (action.seconds <= 0 || !Number.isFinite(action.seconds)) {
+        errors.push('Seconds to add must be a positive number.')
       }
       break
     }
@@ -776,6 +833,82 @@ export function applyAction(
       }
     }
 
+    case ActionType.PassQuestion: {
+      const result = passTurn(state, timestamp)
+      if (!result.success) {
+        return { success: false, state, errors: [result.error] }
+      }
+
+      return {
+        success: true,
+        state: result.state,
+        events: result.events,
+        warnings: validation.warnings,
+      }
+    }
+
+    case ActionType.ProceedToSecondQuestion: {
+      const secondQId = action.secondQuestionId ?? state.currentTurn?.secondQuestionId
+      if (!state.currentTurn || !secondQId) {
+        return { success: false, state, errors: ['No active passed turn with second question'] }
+      }
+
+      const timerDurationMs = state.defaultTimerDurationMs
+      const runningTimer = startTimer(createTimerState(timerDurationMs), action.nowMs ?? nowMs)
+
+      const updatedTurn: TurnState = {
+        ...state.currentTurn,
+        currentQuestionId: secondQId,
+        secondQuestionId: secondQId,
+        activeQuestionIndex: 2,
+        questionRevealed: true,
+        phase: TurnPhase.QuestionActive,
+        timer: runningTimer,
+        submittedAnswer: null,
+        answerJudgment: null,
+      }
+
+      const events: GameEvent[] = [
+        {
+          id: createEventId(),
+          timestamp,
+          turnNumber: state.currentTurn.turnNumber,
+          type: GameEventType.QuestionRevealed,
+          payload: {
+            turnNumber: state.currentTurn.turnNumber,
+            teamId: state.currentTurn.activeTeamId,
+            questionId: secondQId,
+            isSecondQuestion: true,
+          },
+          description: `Question 2 (${secondQId}) revealed for ${state.currentTurn.activeTeamId}.`,
+        },
+        {
+          id: createEventId(),
+          timestamp,
+          turnNumber: state.currentTurn.turnNumber,
+          type: GameEventType.TimerStarted,
+          payload: {
+            durationMs: runningTimer.totalDurationMs,
+            deadlineMs: runningTimer.deadlineMs,
+          },
+          description: `Timer started (${Math.round(runningTimer.totalDurationMs / 1000)}s) for Question 2.`,
+        },
+      ]
+
+      const nextState: GameState = {
+        ...state,
+        currentTurn: updatedTurn,
+        eventHistory: [...state.eventHistory, ...events],
+      }
+
+      return {
+        success: true,
+        state: nextState,
+        events,
+        warnings: validation.warnings,
+      }
+    }
+
     case ActionType.StartTimer: {
       if (!state.currentTurn) {
         return { success: false, state, errors: ['No active turn'] }
@@ -949,6 +1082,61 @@ export function applyAction(
       const nextState: GameState = {
         ...state,
         defaultTimerDurationMs: newDurationMs,
+        currentTurn: updatedTurn,
+        eventHistory: [...state.eventHistory, event],
+      }
+
+      return {
+        success: true,
+        state: nextState,
+        events: [event],
+        warnings: validation.warnings,
+      }
+    }
+
+    case ActionType.AddTimerSeconds: {
+      const addedSec = action.seconds ?? 60
+      const addedMs = addedSec * 1000
+      let updatedTurn = state.currentTurn
+      if (updatedTurn && updatedTurn.timer) {
+        const timer = updatedTurn.timer
+        const currentNowMs = action.nowMs ?? nowMs
+        const modifier: TimerModifier = {
+          source: 'manual',
+          description: `Added ${addedSec}s to timer`,
+          deltaMs: addedMs,
+        }
+        const modifiedTimer = addTimerModifier(timer, modifier, currentNowMs)
+
+        const finalTimer =
+          timer.status === TimerStatus.Expired && modifiedTimer.remainingMs > 0
+            ? {
+                ...modifiedTimer,
+                status: TimerStatus.Running,
+                deadlineMs: currentNowMs + modifiedTimer.remainingMs,
+              }
+            : modifiedTimer
+
+        updatedTurn = {
+          ...updatedTurn,
+          timer: finalTimer,
+        }
+      }
+
+      const event: GameEvent = {
+        id: createEventId(),
+        timestamp,
+        turnNumber: state.currentTurn?.turnNumber ?? 0,
+        type: GameEventType.TimerModified,
+        payload: {
+          addedSeconds: addedSec,
+          deltaMs: addedMs,
+        },
+        description: `Added ${addedSec}s to timer by organiser.`,
+      }
+
+      const nextState: GameState = {
+        ...state,
         currentTurn: updatedTurn,
         eventHistory: [...state.eventHistory, event],
       }

@@ -113,6 +113,9 @@ interface WheelSectionProps {
   onCompleteTurn: () => void
   onStartNextTurn?: () => void
   onSecondChance?: () => void
+  isPassedTurn?: boolean
+  activePassedQuestionIndex?: 1 | 2
+  onProceedToSecondQuestion?: () => void
   disabled?: boolean
 }
 
@@ -127,6 +130,9 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   onCompleteTurn,
   onStartNextTurn,
   onSecondChance,
+  isPassedTurn,
+  activePassedQuestionIndex = 1,
+  onProceedToSecondQuestion,
   disabled,
 }) => {
   const [wheelRotation, setWheelRotation] = useState<number>(0)
@@ -271,7 +277,6 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     timeoutsRef.current.forEach(clearTimeout)
     timeoutsRef.current = []
     clearPendingWheelResult(gameId, turnNumber)
-    setFullScreen(false)
     onConfirmElimination(selectedMember.id)
     setSelectedMember(null)
   }
@@ -290,7 +295,6 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     if (!member) return
 
     clearPendingWheelResult(gameId, turnNumber)
-    setFullScreen(false)
     onConfirmElimination(member.id)
     setManualMemberId('')
   }
@@ -415,10 +419,12 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     )
   }
 
-  const isTurnComplete = state.currentTurn?.phase === 'turn_complete'
+  const isTurnComplete =
+    state.currentTurn?.phase === 'turn_complete' ||
+    state.currentTurn?.phase === 'elimination_pending'
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-hidden">
+    <div className="fixed inset-0 w-screen h-screen min-h-screen z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-hidden">
       <style>{`
         @keyframes carnivalChase {
           0%, 100% {
@@ -818,24 +824,37 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
               <span>✓</span> Elimination Confirmed
             </div>
             <p className="text-xs text-slate-600 font-medium">
-              Member status has been updated. Click below to continue to the next turn.
+              {isPassedTurn && activePassedQuestionIndex === 1
+                ? `Elimination applied for Question 1. ${activeTeam?.name ?? 'Team'} must now answer Question 2 (Own Question)!`
+                : 'Member status has been updated. Click below to continue to the next turn.'}
             </p>
             <div className="flex items-center justify-center gap-2">
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                  if (onStartNextTurn) {
-                    onStartNextTurn()
-                  } else {
-                    setFullScreen(false)
-                    onCompleteTurn()
-                  }
-                }}
-                className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-black text-xs rounded-lg shadow transition-all hover:scale-105 cursor-pointer"
-              >
-                Start Next Turn →
-              </button>
+              {isPassedTurn && activePassedQuestionIndex === 1 && onProceedToSecondQuestion ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onProceedToSecondQuestion}
+                  className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-black text-xs rounded-xl shadow transition-all hover:scale-105 cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>▶</span> Proceed to Question 2 (Own Question) →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    if (onStartNextTurn) {
+                      onStartNextTurn()
+                    } else {
+                      setFullScreen(false)
+                      onCompleteTurn()
+                    }
+                  }}
+                  className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-black text-xs rounded-lg shadow transition-all hover:scale-105 cursor-pointer"
+                >
+                  Start Next Turn →
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setFullScreen(false)}

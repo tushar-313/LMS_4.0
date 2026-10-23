@@ -211,9 +211,9 @@ describe('Question Page In-Place Controls & Flow', () => {
       />,
     )
 
-    // Verify incorrect answer banner is visible
-    expect(screen.getByText(/ANSWER MARKED INCORRECT/i)).toBeInTheDocument()
-    expect(screen.getByText(/Moving to Spin the Wheel in 2-3 seconds/i)).toBeInTheDocument()
+    // Verify incorrect answer banner is NOT visible
+    expect(screen.queryByText(/ANSWER MARKED INCORRECT/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Moving to Spin the Wheel/i)).not.toBeInTheDocument()
 
     // Find the wrong option button and correct option button
     const buttons = screen.getAllByRole('button')

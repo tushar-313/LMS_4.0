@@ -189,17 +189,23 @@ export function startTurn(
   const turnNumber = (state.currentTurn?.turnNumber ?? 0) + 1
   const timerDurationMs = state.defaultTimerDurationMs
 
+  const hasPassedQuestion = Boolean(state.pendingPassedQuestionId)
   const newTurn: TurnState = {
     turnNumber,
     activeTeamId: targetTeamId,
     phase: TurnPhase.PreQuestion,
-    currentQuestionId: null,
+    currentQuestionId: state.pendingPassedQuestionId ?? null,
     secondQuestionId: null,
     questionRevealed: false,
     timer: createTimerState(timerDurationMs),
     submittedAnswer: null,
     answerJudgment: null,
     turnQuestionResults: [],
+    isPassedTurn: hasPassedQuestion,
+    passedFromTeamId: state.pendingPassedFromTeamId ?? null,
+    passedFromTeamName: state.pendingPassedFromTeamName ?? null,
+    passedQuestionId: state.pendingPassedQuestionId ?? null,
+    activeQuestionIndex: hasPassedQuestion ? 1 : undefined,
   }
 
   const activeTeam = state.teams.find((t) => t.id === targetTeamId)
@@ -215,8 +221,12 @@ export function startTurn(
       teamId: targetTeamId,
       teamName,
       turnOrderIndex: targetIndex,
+      isPassedTurn: hasPassedQuestion,
+      passedFromTeamName: state.pendingPassedFromTeamName ?? null,
     },
-    description: `Turn ${turnNumber} started for ${teamName}.`,
+    description: hasPassedQuestion
+      ? `Turn ${turnNumber} started for ${teamName} (Question passed from ${state.pendingPassedFromTeamName ?? 'previous team'}).`
+      : `Turn ${turnNumber} started for ${teamName}.`,
   }
 
   // Advance index for the subsequent turn (next in sequence)
@@ -228,6 +238,9 @@ export function startTurn(
     ...state,
     currentTurn: newTurn,
     turnOrderIndex: nextOrderIndex,
+    pendingPassedQuestionId: null,
+    pendingPassedFromTeamId: null,
+    pendingPassedFromTeamName: null,
     eventHistory: [...state.eventHistory, ...events],
   }
 
@@ -442,6 +455,116 @@ export function skipTurn(
   }
 
   // Start new turn for the next eligible team immediately
+  const startResult = startTurn(stateWithTurnClosed, next.teamId, timestamp)
+  if (!startResult.success) {
+    return {
+      success: true,
+      state: stateWithTurnClosed,
+      events,
+    }
+  }
+
+  return {
+    success: true,
+    state: startResult.state,
+    events: [...events, ...startResult.events],
+  }
+}
+
+/**
+ * Passes the current question to the next eligible team.
+ * The current team completes their turn safely with NO elimination.
+ * The next team receives this question as question 1, plus their own question as question 2.
+ */
+export function passTurn(
+  state: GameState,
+  timestamp: Timestamp = now(),
+): { success: true; state: GameState; events: readonly GameEvent[] } | { success: false; error: string } {
+  if (state.phase !== GamePhase.Round1) {
+    return {
+      success: false,
+      error: `Cannot pass turn while game is in phase "${state.phase}".`,
+    }
+  }
+
+  if (!state.currentTurn) {
+    return {
+      success: false,
+      error: 'Cannot pass turn: no turn is currently active.',
+    }
+  }
+
+  const currentTurn = state.currentTurn
+  const currentTeam = state.teams.find((t) => t.id === currentTurn.activeTeamId)
+  const currentTeamName = currentTeam?.name ?? currentTurn.activeTeamId
+  const questionIdToPass = currentTurn.currentQuestionId
+
+  if (!questionIdToPass) {
+    return {
+      success: false,
+      error: 'Cannot pass turn: no question has been assigned to this turn yet.',
+    }
+  }
+
+  const events: GameEvent[] = []
+
+  // Record question passed event
+  events.push({
+    id: createEventId(),
+    timestamp,
+    turnNumber: currentTurn.turnNumber,
+    type: GameEventType.QuestionPassed,
+    payload: {
+      questionId: questionIdToPass,
+      passedFromTeamId: currentTurn.activeTeamId,
+      passedFromTeamName: currentTeamName,
+    },
+    description: `Question ${questionIdToPass} was passed by ${currentTeamName} to the next team with no elimination.`,
+  })
+
+  // Record turn passed event
+  events.push({
+    id: createEventId(),
+    timestamp,
+    turnNumber: currentTurn.turnNumber,
+    type: GameEventType.TurnPassed,
+    payload: {
+      turnNumber: currentTurn.turnNumber,
+      teamId: currentTurn.activeTeamId,
+      teamName: currentTeamName,
+      passedQuestionId: questionIdToPass,
+    },
+    description: `Turn ${currentTurn.turnNumber} for ${currentTeamName} passed question to next team. No elimination for ${currentTeamName}.`,
+  })
+
+  // Close out current turn with NO elimination
+  const closedTurn: TurnState = {
+    ...currentTurn,
+    phase: TurnPhase.TurnComplete,
+    timer: stopTimer(currentTurn.timer),
+    answerJudgment: null,
+  }
+
+  const stateWithTurnClosed: GameState = {
+    ...state,
+    currentTurn: closedTurn,
+    pendingPassedQuestionId: questionIdToPass,
+    pendingPassedFromTeamId: currentTurn.activeTeamId,
+    pendingPassedFromTeamName: currentTeamName,
+    eventHistory: [...state.eventHistory, ...events],
+  }
+
+  // Find next eligible team starting after current turn team
+  const next = findNextEligibleTeam(stateWithTurnClosed, state.turnOrderIndex)
+  if (!next) {
+    return {
+      success: true,
+      state: stateWithTurnClosed,
+      events,
+    }
+  }
+
+  // Start new turn for the next eligible team immediately with the passed question!
   const startResult = startTurn(stateWithTurnClosed, next.teamId, timestamp)
   if (!startResult.success) {
     return {

@@ -44,11 +44,18 @@ interface QuestionViewerProps {
   onDisplayQuestion: () => void
   onDisplayTwoQuestions: () => void
   onSkipQuestion: () => void
+  onPassQuestion?: () => void
   onLockAnswer: (answer: string, isCorrect: boolean) => void
   onSecondChance?: () => void
   onSelectDifficulty?: (diff: string) => void
   onSetTimerDuration?: (seconds: number) => void
+  onAddTimerSeconds?: (seconds: number) => void
   onOpenCustomQuestion?: () => void
+  isPassedTurn?: boolean
+  passedFromTeamName?: string | null
+  activePassedQuestionIndex?: 1 | 2
+  onSwitchPassedQuestion?: (idx: 1 | 2) => void
+  onProceedToSecondQuestion?: () => void
   defaultControlsExpanded?: boolean
   disabled?: boolean
 }
@@ -58,6 +65,7 @@ interface TopTimerBannerProps {
   fallbackSeconds?: number
   onPause?: () => void
   onResume?: () => void
+  onAddSeconds?: (seconds: number) => void
   disabled?: boolean
 }
 
@@ -66,6 +74,7 @@ const TopTimerBanner: React.FC<TopTimerBannerProps> = ({
   fallbackSeconds = 30,
   onPause,
   onResume,
+  onAddSeconds,
   disabled,
 }) => {
   const [displaySeconds, setDisplaySeconds] = useState<number>(() => {
@@ -100,6 +109,11 @@ const TopTimerBanner: React.FC<TopTimerBannerProps> = ({
     return () => clearInterval(interval)
   }, [timer?.status, timer?.deadlineMs, timer?.remainingMs])
 
+  const handleAdd60 = () => {
+    setDisplaySeconds((prev) => prev + 60)
+    onAddSeconds?.(60)
+  }
+
   const isExpired =
     timer?.status === TimerStatus.Expired ||
     (timer?.status === TimerStatus.Running && displaySeconds === 0)
@@ -131,32 +145,46 @@ const TopTimerBanner: React.FC<TopTimerBannerProps> = ({
         )}
       </div>
 
-      {(onPause || onResume) && (
-        <div className="flex items-center gap-1.5">
-          {isRunning && onPause && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onPause}
-              className="px-3.5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1"
-              title="Pause Timer"
-            >
-              <span>⏸</span> Pause
-            </button>
-          )}
-          {isPaused && onResume && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onResume}
-              className="px-3.5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1"
-              title="Resume Timer"
-            >
-              <span>▶</span> Resume
-            </button>
-          )}
-        </div>
-      )}
+      <div className="flex items-center gap-1.5">
+        {(onPause || onResume) && (
+          <>
+            {isRunning && onPause && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onPause}
+                className="px-3.5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                title="Pause Timer"
+              >
+                <span>⏸</span> Pause
+              </button>
+            )}
+            {isPaused && onResume && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onResume}
+                className="px-3.5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                title="Resume Timer"
+              >
+                <span>▶</span> Resume
+              </button>
+            )}
+          </>
+        )}
+
+        {onAddSeconds && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={handleAdd60}
+            className="px-3.5 py-2 text-xs md:text-sm font-black bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-indigo-500 hover:scale-105"
+            title="Add 60 seconds to current time (+60)"
+          >
+            <span>+60</span>
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -216,11 +244,18 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
   onDisplayQuestion,
   onDisplayTwoQuestions,
   onSkipQuestion,
+  onPassQuestion,
   onLockAnswer,
   onSecondChance,
   onSelectDifficulty,
   onSetTimerDuration,
+  onAddTimerSeconds,
   onOpenCustomQuestion,
+  isPassedTurn,
+  passedFromTeamName,
+  activePassedQuestionIndex = 1,
+  onSwitchPassedQuestion: _onSwitchPassedQuestion,
+  onProceedToSecondQuestion,
   defaultControlsExpanded,
   disabled,
 }) => {
@@ -282,7 +317,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
     setSelectedOptionQ2('')
     setCheckedQ2(null)
     setShowExplanationQ2(false)
-  }, [question?.id, secondQuestion?.id])
+  }, [question?.id, secondQuestion?.id, activePassedQuestionIndex])
 
   if (!question) {
     return (
@@ -294,6 +329,9 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
       </div>
     )
   }
+
+  const currentActiveQuestion: ParsedQuestion =
+    (isPassedTurn && activePassedQuestionIndex === 2 && secondQuestion) || question
 
   const renderOrganizerControlStrip = () => (
     <div className="flex flex-wrap items-center justify-between gap-3 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3.5 py-2 shadow-2xs">
@@ -403,6 +441,17 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   </option>
                 ))}
               </select>
+              {onAddTimerSeconds && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onAddTimerSeconds(60)}
+                  className="px-1.5 py-0.5 text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded shadow-2xs transition-all cursor-pointer active:scale-95"
+                  title="Add 60 seconds to timer (+60)"
+                >
+                  +60s
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -443,6 +492,30 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             title="Skip Question"
           >
             <span>⏭</span> Skip
+          </button>
+        )}
+
+        {onPassQuestion && !isPassedTurn && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onPassQuestion}
+            className="px-2.5 py-1 text-xs font-bold text-purple-800 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-300 rounded-lg transition-colors flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95 disabled:opacity-40"
+            title="Pass Question to Next Team (No Elimination for Current Team)"
+          >
+            <span>🔁</span> Pass It On
+          </button>
+        )}
+
+        {answerJudgment === false && !secondChanceUsed && onSecondChance && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onSecondChance}
+            className="px-2.5 py-1 text-xs font-bold text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95 disabled:opacity-40"
+            title="Give Second Chance Question"
+          >
+            <span>↺</span> Second Chance Question
           </button>
         )}
 
@@ -530,13 +603,25 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
           >
             Skip Question
           </button>
+
+          {onPassQuestion && !isPassedTurn && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onPassQuestion}
+              className="px-4 py-3.5 bg-purple-50 hover:bg-purple-100 text-purple-800 font-bold text-xs md:text-sm rounded-xl border border-purple-300 transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
+              title="Pass Question to Next Team (No Elimination for Current Team)"
+            >
+              <span>🔁</span> Pass It On
+            </button>
+          )}
         </div>
       </div>
     )
 
     if (isFullScreen) {
       return (
-        <div className="fixed inset-0 z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-4 md:p-8 space-y-4">
+        <div className="fixed inset-0 w-screen h-screen min-h-screen z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-4 md:p-8 space-y-4">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-slate-200">
               <div>
@@ -544,6 +629,18 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   {turnNumber ? `Turn ${turnNumber} • Active Team` : 'Active Team'}
                 </div>
                 <h2 className="text-2xl md:text-3xl font-black text-slate-900">{activeTeamName}</h2>
+                {isPassedTurn && (
+                  <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 text-purple-900 border border-purple-300">
+                    <span>🔁</span>
+                    {activePassedQuestionIndex === 2 ? (
+                      <span>Question 2 of 2: Team's Own Question</span>
+                    ) : (
+                      <span>
+                        Question 1 of 2: Passed from {passedFromTeamName || 'Previous Team'}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               <TopTimerBanner
                 timer={timer}
@@ -804,7 +901,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
     <div
       className={
         isFullScreen
-          ? 'fixed inset-0 z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-4 md:p-8 space-y-4'
+          ? 'fixed inset-0 w-screen h-screen min-h-screen z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-4 md:p-8 space-y-4'
           : 'p-6 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-4 w-full'
       }
     >
@@ -816,6 +913,18 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
               {turnNumber ? `Turn ${turnNumber} • Active Team` : 'Active Team'}
             </div>
             <h2 className="text-2xl md:text-3xl font-black text-slate-900">{activeTeamName}</h2>
+            {isPassedTurn && (
+              <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 text-purple-900 border border-purple-300">
+                <span>🔁</span>
+                {activePassedQuestionIndex === 2 ? (
+                  <span>Question 2 of 2: Team's Own Question</span>
+                ) : (
+                  <span>
+                    Question 1 of 2: Passed from {passedFromTeamName || 'Previous Team'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Prominent Timer on Top */}
@@ -824,6 +933,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             fallbackSeconds={timerDurationSeconds}
             onPause={onPauseTimer}
             onResume={onResumeTimer}
+            onAddSeconds={onAddTimerSeconds}
             disabled={disabled}
           />
 
@@ -857,7 +967,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
               <span>{isFullScreen ? 'Exit Full Screen' : 'Full Screen'}</span>
             </button>
 
-            {secondQuestion && (
+            {secondQuestion && !isPassedTurn && (
               <span className="px-2.5 py-1 text-xs font-bold uppercase rounded-md bg-purple-100 text-purple-800 border border-purple-200">
                 Two Questions Displayed
               </span>
@@ -870,23 +980,23 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
       </div>
 
       {/* Single or Two Questions Render */}
-      {!secondQuestion ? (
+      {(!secondQuestion || isPassedTurn) ? (
         // ── Single Question Layout ──
         <div className="space-y-6 max-w-5xl mx-auto w-full my-auto py-4">
           <div className="space-y-4">
             <h3 className="text-2xl md:text-4xl lg:text-5xl font-black text-slate-900 leading-snug text-center tracking-tight py-2">
-              {question.questionText}
+              {currentActiveQuestion.questionText}
             </h3>
 
-            {question.options && question.options.length > 0 && (
+            {currentActiveQuestion.options && currentActiveQuestion.options.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                {question.options.map((opt, idx) => {
+                {currentActiveQuestion.options.map((opt, idx) => {
                   const letter = String.fromCharCode(65 + idx)
                   const isSelected = selectedOption === opt
                   const isCorrectOpt =
                     answerJudgment !== null &&
-                    (opt.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase() ||
-                      ['A', 'B', 'C', 'D'].indexOf(question.correctAnswer.trim().toUpperCase()) === idx)
+                    (opt.trim().toLowerCase() === currentActiveQuestion.correctAnswer.trim().toLowerCase() ||
+                      ['A', 'B', 'C', 'D'].indexOf(currentActiveQuestion.correctAnswer.trim().toUpperCase()) === idx)
                   const isWrongOpt =
                     answerJudgment === false &&
                     (submittedAnswer === opt ||
@@ -935,7 +1045,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
           </div>
 
           {/* Answer Submission & Verification Area for Single Question with Options */}
-          {question.options && question.options.length > 0 && answerJudgment === null && activeAnswerSingle && (
+          {currentActiveQuestion.options && currentActiveQuestion.options.length > 0 && answerJudgment === null && activeAnswerSingle && (
             <div className="pt-3 border-t border-slate-200 max-w-2xl mx-auto w-full">
               <button
                 type="button"
@@ -949,11 +1059,8 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
           )}
 
           {/* Adjudication for Custom / Verbal Question without Options */}
-          {(!question.options || question.options.length === 0) && answerJudgment === null && (
+          {(!currentActiveQuestion.options || currentActiveQuestion.options.length === 0) && answerJudgment === null && (
             <div className="pt-4 max-w-2xl mx-auto w-full space-y-4">
-              <div className="text-center text-xs md:text-sm font-bold text-slate-500 uppercase tracking-wider">
-                Verbal / Open-Ended Question Adjudication
-              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <button
                   type="button"
@@ -977,37 +1084,14 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             </div>
           )}
 
-          {/* Result Revealed State for Single Question */}
-          {answerJudgment !== null && (
-            <div
-              className={`max-w-2xl mx-auto w-full p-4 md:p-5 rounded-2xl border-2 space-y-3 shadow-lg ${
-                answerJudgment
-                  ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950'
-                  : 'bg-red-50/90 border-red-400 text-red-950'
-              }`}
-            >
+          {/* Result Revealed State for Single Question (Correct Answer) */}
+          {answerJudgment === true && (
+            <div className="max-w-2xl mx-auto w-full p-4 md:p-5 rounded-2xl border-2 space-y-3 shadow-lg bg-emerald-50/90 border-emerald-400 text-emerald-950">
               <div className="flex items-center justify-center gap-2 text-base md:text-xl font-black uppercase tracking-wide">
-                <span>{answerJudgment ? '✓ ANSWER MARKED CORRECT' : '✗ ANSWER MARKED INCORRECT'}</span>
+                <span>✓ ANSWER MARKED CORRECT</span>
               </div>
 
-              {!answerJudgment && (
-                <div className="flex flex-wrap items-center justify-center gap-2.5 py-1 text-xs md:text-sm font-bold">
-                  <span className="px-3 py-1.5 rounded-xl bg-red-100 text-red-900 border border-red-300 flex items-center gap-1.5 shadow-2xs">
-                    <span>✗ Wrong:</span> <strong>{submittedAnswer || selectedOption || 'Incorrect'}</strong>
-                  </span>
-                  <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-950 border border-emerald-400 flex items-center gap-1.5 shadow-2xs">
-                    <span>✓ Correct:</span> <strong>{question.correctAnswer}</strong>
-                  </span>
-                </div>
-              )}
-
-              {!answerJudgment && (
-                <div className="text-center text-xs font-black text-red-700 flex items-center justify-center gap-2 py-0.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-red-600 animate-ping" />
-                  <span>Moving to Spin the Wheel in 2-3 seconds...</span>
-                </div>
-              )}
-              {question.explanation && (
+              {currentActiveQuestion.explanation && (
                 <div>
                   <button
                     type="button"
@@ -1029,7 +1113,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                         Organiser-Only Explanation:
                       </div>
                       <div className="italic leading-relaxed font-medium">
-                        {question.explanation}
+                        {currentActiveQuestion.explanation}
                       </div>
                     </div>
                   )}
@@ -1038,74 +1122,30 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
 
               {/* Actions on judgment */}
               <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-current/20">
-                {answerJudgment === false ? (
-                  <div className="flex flex-wrap items-center gap-2 w-full justify-between">
-                    {!secondChanceUsed && onSecondChance ? (
-                      <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={onSecondChance}
-                        className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <span>↺</span> Give Second Chance Question
-                      </button>
-                    ) : (
-                      <span className="text-xs font-semibold text-slate-500 italic">
-                        {secondChanceUsed ? 'Second Chance already used for this turn.' : ''}
-                      </span>
-                    )}
-
-                    <div className="flex items-center gap-2 ml-auto">
-                      {isFullScreen && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFullScreen(false)
-                            if (typeof document !== 'undefined' && document.fullscreenElement) {
-                              document.exitFullscreen?.().catch(() => {})
-                            }
-                          }}
-                          className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <span>🎡</span> Proceed to Wheel / Elimination
-                        </button>
-                      )}
-
-                      {(onStartNextTurn || onCompleteTurn) && (
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => {
-                            if (onStartNextTurn) {
-                              onStartNextTurn()
-                            } else if (onCompleteTurn) {
-                              onCompleteTurn()
-                            }
-                          }}
-                          className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          <span>✓</span> Next Team Turn
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  (onStartNextTurn || onCompleteTurn) && (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => {
-                        if (onStartNextTurn) {
-                          onStartNextTurn()
-                        } else if (onCompleteTurn) {
-                          onCompleteTurn()
-                        }
-                      }}
-                      className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all ml-auto cursor-pointer hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
-                    >
-                      <span>✓</span> Next Team Turn →
-                    </button>
-                  )
+                {isPassedTurn && activePassedQuestionIndex === 1 && onProceedToSecondQuestion ? (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={onProceedToSecondQuestion}
+                    className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all ml-auto cursor-pointer hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>🎯</span> Proceed to Question 2 (Own Question) →
+                  </button>
+                ) : (onStartNextTurn || onCompleteTurn) && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (onStartNextTurn) {
+                        onStartNextTurn()
+                      } else if (onCompleteTurn) {
+                        onCompleteTurn()
+                      }
+                    }}
+                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all ml-auto cursor-pointer hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
+                  >
+                    <span>✓</span> Next Team Turn →
+                  </button>
                 )}
               </div>
             </div>
