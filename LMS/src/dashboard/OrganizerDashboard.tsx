@@ -13,7 +13,7 @@
  * - No Elimination override
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   ActionType,
   GamePhase,
@@ -43,7 +43,12 @@ import {
   findQuestionById,
   type QuestionBankState,
 } from '../questions/question-bank'
-import { loadBundledQuestionBank } from '../questions/bundled-question-bank'
+import {
+  loadUnifiedQuestionBank,
+  recordRound1UsedQuestionIds,
+  getRound2UsedQuestionIds,
+  saveSharedCustomQuestion,
+} from '../questions/cross-round-tracker'
 import { QuestionViewer } from './QuestionViewer'
 import { WheelSection } from './WheelSection'
 import { TeamGrid } from './TeamGrid'
@@ -65,7 +70,7 @@ export const OrganizerDashboard: React.FC = () => {
 
   const [state, setState] = useState<GameState | null>(null)
   const [_revision, setRevision] = useState<number>(0)
-  const [bank, setBank] = useState<QuestionBankState>(() => loadBundledQuestionBank())
+  const [bank, setBank] = useState<QuestionBankState>(() => loadUnifiedQuestionBank())
 
   const [detectedSavedGame, setDetectedSavedGame] = useState<SavedGameDetectedInfo | null>(null)
   const [isInitializing, setIsInitializing] = useState<boolean>(true)
@@ -90,6 +95,10 @@ export const OrganizerDashboard: React.FC = () => {
   const [customQuestionText, setCustomQuestionText] = useState<string>('')
   const [customNotes, setCustomNotes] = useState<string>('')
   const [customQuestionError, setCustomQuestionError] = useState<string | null>(null)
+
+  // Roster Setup & Live Editing Modal state
+  const [showRosterModal, setShowRosterModal] = useState<boolean>(false)
+  const [rosterSearch, setRosterSearch] = useState<string>('')
 
   const difficultyCounts = getRemainingDifficultyCounts(bank)
 
@@ -124,10 +133,19 @@ export const OrganizerDashboard: React.FC = () => {
     checkStartup()
   }, [])
 
-  // Sync question bank usage whenever state updates
+  // Sync question bank usage whenever state updates, persisting to cross-round tracker
   useEffect(() => {
     if (state) {
-      setBank((prev) => syncUsedQuestionsFromGameState(prev, state))
+      setBank((prev) => {
+        const synced = syncUsedQuestionsFromGameState(prev, state)
+        recordRound1UsedQuestionIds(synced.usedQuestionIds)
+        const r2Used = getRound2UsedQuestionIds()
+        const combined = Array.from(new Set([...synced.usedQuestionIds, ...r2Used]))
+        return {
+          ...synced,
+          usedQuestionIds: combined,
+        }
+      })
     }
   }, [state])
 
@@ -190,9 +208,10 @@ export const OrganizerDashboard: React.FC = () => {
   const lastActionTimeRef = useRef<{ actionType: string; time: number }>({ actionType: '', time: 0 })
 
   const executeAction = useCallback(async (action: any): Promise<boolean> => {
-    // 1. Debounce rapid duplicate clicks of the same action within 300ms
+    // 1. Debounce rapid duplicate clicks of the same action within 300ms (except HostOverride edits)
     const now = Date.now()
     if (
+      action.type !== ActionType.HostOverride &&
       lastActionTimeRef.current.actionType === action.type &&
       now - lastActionTimeRef.current.time < 300
     ) {
@@ -288,8 +307,42 @@ export const OrganizerDashboard: React.FC = () => {
     }
   }, [state, currentTurn, bank, executeAction])
 
+  const rosterSaveTimerRef = useRef<any>(null)
+  const pendingRosterTeamsRef = useRef<any>(null)
+
+  const flushRosterSave = useCallback(() => {
+    if (rosterSaveTimerRef.current) {
+      clearTimeout(rosterSaveTimerRef.current)
+      rosterSaveTimerRef.current = null
+    }
+    if (pendingRosterTeamsRef.current) {
+      const teamsToPersist = pendingRosterTeamsRef.current
+      pendingRosterTeamsRef.current = null
+      session.executeAction({
+        type: ActionType.HostOverride,
+        description: 'Updated team roster names',
+        statePatch: { teams: teamsToPersist },
+        timestamp: new Date().toISOString(),
+      }).then((res) => {
+        if (res.success && res.state) {
+          setRevision(res.revision)
+          setSaveStatus(`Saved (Rev ${res.revision})`)
+        }
+      }).catch(() => {})
+    }
+  }, [session])
+
+  useEffect(() => {
+    return () => {
+      if (rosterSaveTimerRef.current) {
+        clearTimeout(rosterSaveTimerRef.current)
+      }
+    }
+  }, [])
+
   // Turn Actions
   const handleStartGame = async () => {
+    flushRosterSave()
     const success = await executeAction({
       type: ActionType.StartGame,
       timestamp: new Date().toISOString(),
@@ -303,6 +356,86 @@ export const OrganizerDashboard: React.FC = () => {
       })
     }
   }
+
+  // Roster Management (zero-latency in React state + debounced storage sync)
+  const handleUpdateTeamName = useCallback((teamIndex: number, newName: string) => {
+    setState((prev) => {
+      if (!prev) return prev
+      const updatedTeams = prev.teams.map((t, idx) => {
+        if (idx !== teamIndex) return t
+        return { ...t, name: newName }
+      })
+      pendingRosterTeamsRef.current = updatedTeams
+      return { ...prev, teams: updatedTeams }
+    })
+
+    if (rosterSaveTimerRef.current) {
+      clearTimeout(rosterSaveTimerRef.current)
+    }
+    rosterSaveTimerRef.current = setTimeout(() => {
+      flushRosterSave()
+    }, 350)
+  }, [flushRosterSave])
+
+  const handleUpdateMemberName = useCallback((teamIndex: number, memberIndex: number, newName: string) => {
+    setState((prev) => {
+      if (!prev) return prev
+      const updatedTeams = prev.teams.map((t, tIdx) => {
+        if (tIdx !== teamIndex) return t
+        const updatedMembers = t.members.map((m, mIdx) => {
+          if (mIdx !== memberIndex) return m
+          return { ...m, name: newName }
+        })
+        return { ...t, members: updatedMembers }
+      })
+      pendingRosterTeamsRef.current = updatedTeams
+      return { ...prev, teams: updatedTeams }
+    })
+
+    if (rosterSaveTimerRef.current) {
+      clearTimeout(rosterSaveTimerRef.current)
+    }
+    rosterSaveTimerRef.current = setTimeout(() => {
+      flushRosterSave()
+    }, 350)
+  }, [flushRosterSave])
+
+  const handleResetDefaultRoster = useCallback(() => {
+    if (rosterSaveTimerRef.current) {
+      clearTimeout(rosterSaveTimerRef.current)
+      rosterSaveTimerRef.current = null
+    }
+    setState((prev) => {
+      if (!prev) return prev
+      const updatedTeams = prev.teams.map((t, tIdx) => {
+        const defaultTeamName = `Team ${tIdx + 1}`
+        const updatedMembers = t.members.map((m, mIdx) => ({
+          ...m,
+          name: `${defaultTeamName} - Member ${mIdx + 1}`,
+        }))
+        return {
+          ...t,
+          name: defaultTeamName,
+          members: updatedMembers,
+        }
+      })
+      pendingRosterTeamsRef.current = updatedTeams
+      return { ...prev, teams: updatedTeams }
+    })
+    flushRosterSave()
+  }, [flushRosterSave])
+
+  const filteredTeams = useMemo(() => {
+    if (!state) return []
+    const q = rosterSearch.trim().toLowerCase()
+    return state.teams
+      .map((team, originalIndex) => ({ team, originalIndex }))
+      .filter(({ team }) => {
+        if (!q) return true
+        if (team.name.toLowerCase().includes(q)) return true
+        return team.members.some((m) => m.name.toLowerCase().includes(q))
+      })
+  }, [state, rosterSearch])
 
   const handleStartTurn = (teamId?: TeamId) => {
     setIsQuestionFullScreen(true)
@@ -377,6 +510,7 @@ export const OrganizerDashboard: React.FC = () => {
       explanation: customNotes.trim(),
     }
 
+    saveSharedCustomQuestion(customQ)
     setBank((prev) => ({
       ...prev,
       questions: [customQ, ...prev.questions],
@@ -719,7 +853,13 @@ export const OrganizerDashboard: React.FC = () => {
       try {
         localStorage.setItem(
           'lms4_round1_qualified_teams',
-          JSON.stringify(survivingTeams.map((t) => ({ id: t.id, name: t.name }))),
+          JSON.stringify(
+            survivingTeams.map((t) => ({
+              id: t.id,
+              name: t.name,
+              members: t.members.map((m) => m.name),
+            })),
+          ),
         )
       } catch {
         // ignore storage errors
@@ -835,6 +975,16 @@ export const OrganizerDashboard: React.FC = () => {
               New Game
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowRosterModal(true)}
+              className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              title="View and edit 20 teams & member roster"
+            >
+              <span>👥</span>
+              <span>Edit Roster</span>
+            </button>
+
             <a
               href="/round2"
               className="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
@@ -847,9 +997,101 @@ export const OrganizerDashboard: React.FC = () => {
 
         {/* Global Turn & Active Team Ribbon + Discreet Corner Settings */}
         <div className="bg-slate-50 border-t border-slate-200 px-4 py-1.5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-4 max-w-7xl mx-auto">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-3 md:gap-5">
             <span>Turn: <strong className="text-slate-900">{currentTurn?.turnNumber ?? 0}</strong></span>
             <span>Active Team: <strong className="text-slate-900">{activeTeam?.name ?? 'None'}</strong></span>
+            {currentTurn?.isPassedTurn && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
+                {currentTurn.activeQuestionIndex === 2 ? '🔁 Passed: Q2' : '🔁 Passed: Q1'}
+              </span>
+            )}
+
+            {/* Small Button to Start and Complete Turn as Required */}
+            {(!currentTurn || currentTurn.phase === TurnPhase.TurnComplete) ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleStartTurn()}
+                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-xs rounded-md shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+                  title="Start Next Team Turn"
+                >
+                  <span>▶</span> Start Turn
+                </button>
+                {isRound1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomModal(true)}
+                    className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-bold text-[11px] rounded shadow-2xs transition-colors cursor-pointer"
+                    title="Type Custom Question"
+                  >
+                    <span>✍️</span> Custom Q
+                  </button>
+                )}
+              </div>
+            ) : isTurnActive ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCompleteTurn}
+                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 active:scale-95 text-white font-bold text-xs rounded-md shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+                  title="Complete Turn"
+                >
+                  <span>✓</span> Complete Turn
+                </button>
+
+                {!isQuestionFullScreen && (
+                  <button
+                    type="button"
+                    onClick={() => setIsQuestionFullScreen(true)}
+                    className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] rounded shadow-2xs transition-colors cursor-pointer"
+                    title="Go to Question Screen"
+                  >
+                    <span>⛶</span> Question
+                  </button>
+                )}
+
+                {isAnswerWrongOrElim && !isWheelFullScreen && (
+                  <button
+                    type="button"
+                    onClick={() => setIsWheelFullScreen(true)}
+                    className="px-2 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[11px] rounded shadow-2xs transition-colors cursor-pointer"
+                    title="Show Wheel in Full Screen"
+                  >
+                    <span>🎡</span> Wheel
+                  </button>
+                )}
+
+                {!currentTurn?.isPassedTurn && (
+                  <button
+                    type="button"
+                    onClick={handlePassQuestion}
+                    className="px-2 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[11px] rounded shadow-2xs transition-colors cursor-pointer"
+                    title="Pass Question to Next Team"
+                  >
+                    <span>🔁</span> Pass
+                  </button>
+                )}
+
+                {currentTurn?.isPassedTurn && currentTurn?.activeQuestionIndex === 1 && (currentTurn?.answerJudgment !== null || currentTurn?.phase === TurnPhase.EliminationPending) && (
+                  <button
+                    type="button"
+                    onClick={handleProceedToSecondQuestion}
+                    className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded shadow-2xs transition-all cursor-pointer flex items-center gap-1"
+                  >
+                    <span>🎯</span> Q2 →
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowCustomModal(true)}
+                  className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-bold text-[11px] rounded shadow-2xs transition-colors cursor-pointer"
+                  title="Type Custom Question"
+                >
+                  <span>✍️</span> Custom Q
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Discreet Small Corner Option for Organizer */}
@@ -951,126 +1193,153 @@ export const OrganizerDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* Setup Phase Screen */}
+        {/* Setup Phase Screen: Roster Setup & Entry */}
         {state.phase === GamePhase.Setup && (
-          <div className="p-6 bg-white border border-slate-200 rounded-lg text-center shadow-sm">
-            <h2 className="text-2xl font-bold text-slate-900 mb-2">Event Setup Phase</h2>
-            <p className="text-slate-600 text-sm max-w-lg mx-auto mb-4">
-              All 20 teams (4 members each) are initialized and ready in the engine. Click below to officially start Round 1.
-            </p>
-            <button
-              type="button"
-              onClick={handleStartGame}
-              disabled={isSaving}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-md shadow-sm transition-colors"
-            >
-              Start Round 1 (Live Survival Quiz)
-            </button>
+          <div className="p-6 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black uppercase tracking-wider mb-2">
+                  Round 1 Tournament Setup
+                </span>
+                <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">
+                  Team Names & Member Rosters
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleResetDefaultRoster}
+                  disabled={isSaving}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors cursor-pointer"
+                >
+                  ⚡ Reset Default Names
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartGame}
+                  disabled={isSaving}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 cursor-pointer flex items-center gap-2"
+                >
+                  <span>▶</span>
+                  <span>Start Round 1 (Live Survival Quiz)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Search filter for 20 teams */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="relative max-w-sm w-full">
+                <input
+                  type="text"
+                  placeholder="Filter by team or member name..."
+                  value={rosterSearch}
+                  onChange={(e) => setRosterSearch(e.target.value)}
+                  className="w-full px-3 py-1.5 pl-8 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+                <span className="absolute left-2.5 top-2 text-slate-400 text-xs">🔍</span>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                {state.teams.length} Teams Registered • {state.teams.reduce((acc, t) => acc + t.members.length, 0)} Members
+              </span>
+            </div>
+
+            {/* 20 Team Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {filteredTeams.map(({ team, originalIndex }) => (
+                <div
+                  key={team.id}
+                  className="p-4 bg-slate-50 border border-slate-200 rounded-xl shadow-2xs space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                    <span className="text-xs font-mono font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
+                      #{originalIndex + 1}
+                    </span>
+                    <span className="text-[10px] uppercase font-bold text-slate-400">
+                      Team Name
+                    </span>
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      aria-label={`Team ${originalIndex + 1} Name`}
+                      value={team.name}
+                      onChange={(e) => handleUpdateTeamName(originalIndex, e.target.value)}
+                      className="w-full px-2.5 py-1.5 pr-7 bg-white border border-slate-300 rounded-lg text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                      placeholder={`Team ${originalIndex + 1}`}
+                    />
+                    {Boolean(team.name) && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateTeamName(originalIndex, '')}
+                        className="absolute right-2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer p-0.5 rounded hover:bg-slate-100"
+                        title="Clear team name"
+                        aria-label="Clear"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
+                      Members (4 per team):
+                    </span>
+                    {team.members.map((member, mIdx) => (
+                      <div key={member.id || mIdx} className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-slate-400 font-mono w-4">
+                          {mIdx + 1}.
+                        </span>
+                        <div className="relative flex-1 flex items-center">
+                          <input
+                            type="text"
+                            aria-label={`Team ${originalIndex + 1} Member ${mIdx + 1}`}
+                            value={member.name}
+                            onChange={(e) => handleUpdateMemberName(originalIndex, mIdx, e.target.value)}
+                            className="w-full px-2 py-1 pr-6 bg-white border border-slate-200 rounded text-xs font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                            placeholder={`Member ${mIdx + 1}`}
+                          />
+                          {Boolean(member.name) && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateMemberName(originalIndex, mIdx, '')}
+                              className="absolute right-1.5 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer p-0.5 rounded hover:bg-slate-100"
+                              title="Clear member name"
+                              aria-label="Clear"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Bottom Actions */}
+            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <span className="text-xs text-slate-500">
+                All changes are automatically saved to the persistent engine database.
+              </span>
+              <button
+                type="button"
+                onClick={handleStartGame}
+                disabled={isSaving}
+                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 cursor-pointer flex items-center gap-2"
+              >
+                <span>▶</span>
+                <span>Start Round 1 (Live Survival Quiz)</span>
+              </button>
+            </div>
           </div>
         )}
 
         {/* Round 1 Main Command Grid */}
         {isRound1 && (
           <>
-            {/* Turn Operation Bar */}
-            {!isAnyFullScreen && (
-              <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Current Turn Control:
-                  </span>
-                  {activeTeam ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-base font-extrabold text-slate-900">
-                        Turn {currentTurn?.turnNumber}: {activeTeam.name}
-                      </span>
-                      {currentTurn?.isPassedTurn && (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-black bg-purple-100 text-purple-800 border border-purple-300">
-                          {currentTurn.activeQuestionIndex === 2
-                            ? '🔁 Passed Turn: Q2 (Own Question)'
-                            : `🔁 Passed Turn: Q1 (Passed from ${currentTurn.passedFromTeamName || 'Prev Team'})`}
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-sm text-slate-500 italic">No turn in progress</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {isRound1 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomModal(true)}
-                      className="px-3.5 py-2 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs rounded-lg border border-teal-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <span>✍️</span> Type Custom Question
-                    </button>
-                  )}
-
-                  {isTurnActive && !currentTurn?.isPassedTurn && (
-                    <button
-                      type="button"
-                      onClick={handlePassQuestion}
-                      className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                      title="Pass Question to Next Team (No Elimination for Current Team)"
-                    >
-                      <span>🔁</span> Pass It On
-                    </button>
-                  )}
-
-                  {currentTurn?.isPassedTurn && currentTurn?.activeQuestionIndex === 1 && (currentTurn?.answerJudgment !== null || currentTurn?.phase === TurnPhase.EliminationPending) && (
-                    <button
-                      type="button"
-                      onClick={handleProceedToSecondQuestion}
-                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all hover:scale-105 flex items-center gap-1.5"
-                    >
-                      <span>🎯</span> Proceed to Question 2 (Own Question) →
-                    </button>
-                  )}
-
-                  {isTurnActive && !isQuestionFullScreen && (
-                    <button
-                      type="button"
-                      onClick={() => setIsQuestionFullScreen(true)}
-                      className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <span>⛶</span> Go to Question Screen
-                    </button>
-                  )}
-
-                  {isAnswerWrongOrElim && isTurnActive && !isWheelFullScreen && (
-                    <button
-                      type="button"
-                      onClick={() => setIsWheelFullScreen(true)}
-                      className="px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs rounded-lg border border-purple-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                    >
-                      <span>🎡</span> Show Wheel in Full Screen
-                    </button>
-                  )}
-
-                  {isTurnActive && (
-                    <button
-                      type="button"
-                      onClick={handleCompleteTurn}
-                      className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
-                    >
-                      <span>✓</span> Complete Turn
-                    </button>
-                  )}
-
-                  {(!currentTurn || currentTurn.phase === TurnPhase.TurnComplete) && (
-                    <button
-                      type="button"
-                      onClick={() => handleStartTurn()}
-                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-lg shadow-sm transition-colors"
-                    >
-                      Start Next Team Turn
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
 
             {/* Full-Screen Question Viewer */}
             {isQuestionFullScreen && (
@@ -1078,6 +1347,7 @@ export const OrganizerDashboard: React.FC = () => {
                 question={assignedQuestion}
                 secondQuestion={secondQuestion}
                 activeTeamName={activeTeam?.name ?? 'No Active Team'}
+                activeTeamMemberNames={activeTeam?.members.map((m) => m.name)}
                 turnPhase={currentTurn?.phase ?? TurnPhase.PreQuestion}
                 questionRevealed={Boolean(currentTurn?.questionRevealed)}
                 isFullScreen={isQuestionFullScreen}
@@ -1237,6 +1507,140 @@ export const OrganizerDashboard: React.FC = () => {
                   className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg shadow-md transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
                 >
                   <span>👁️</span> Display Question & Start Timer
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Live Roster Edit Modal (Available anytime during play) */}
+        {showRosterModal && state && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
+            <div className="bg-white rounded-2xl max-w-6xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+              {/* Modal Header */}
+              <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                    <span>👥</span> Edit Tournament Roster (20 Teams & Members)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Update team names and member names anytime. Updates are immediately reflected in the game engine.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetDefaultRoster}
+                    disabled={isSaving}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg border border-slate-300 transition-colors cursor-pointer"
+                  >
+                    ⚡ Reset Defaults
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRosterModal(false)}
+                    className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-lg shadow-2xs transition-colors cursor-pointer"
+                  >
+                    ✕ Close & Done
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter */}
+              <div className="p-3 border-b border-slate-100 bg-white">
+                <input
+                  type="text"
+                  placeholder="Search team or member..."
+                  value={rosterSearch}
+                  onChange={(e) => setRosterSearch(e.target.value)}
+                  className="w-full max-w-sm px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
+
+              {/* Cards Grid */}
+              <div className="p-4 sm:p-6 overflow-y-auto max-h-[60vh] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                {filteredTeams.map(({ team, originalIndex }) => (
+                  <div
+                    key={team.id}
+                    className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-200">
+                      <span className="text-xs font-mono font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
+                        #{originalIndex + 1}
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-slate-400">
+                        {team.status}
+                      </span>
+                    </div>
+
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        aria-label={`Modal Team ${originalIndex + 1} Name`}
+                        value={team.name}
+                        onChange={(e) => handleUpdateTeamName(originalIndex, e.target.value)}
+                        className="w-full px-2 py-1 pr-6 bg-white border border-slate-300 rounded text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                        placeholder={`Team ${originalIndex + 1}`}
+                      />
+                      {Boolean(team.name) && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateTeamName(originalIndex, '')}
+                          className="absolute right-1.5 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer p-0.5 rounded hover:bg-slate-100"
+                          title="Clear team name"
+                          aria-label="Clear"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      {team.members.map((member, mIdx) => (
+                        <div key={member.id || mIdx} className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-slate-400 font-mono w-4">
+                            {mIdx + 1}.
+                          </span>
+                          <div className="relative flex-1 flex items-center">
+                            <input
+                              type="text"
+                              aria-label={`Modal Team ${originalIndex + 1} Member ${mIdx + 1}`}
+                              value={member.name}
+                              onChange={(e) => handleUpdateMemberName(originalIndex, mIdx, e.target.value)}
+                              className="w-full px-2 py-0.5 pr-5 bg-white border border-slate-200 rounded text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                              placeholder={`Member ${mIdx + 1}`}
+                            />
+                            {Boolean(member.name) && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateMemberName(originalIndex, mIdx, '')}
+                                className="absolute right-1 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer p-0.5 rounded hover:bg-slate-100"
+                                title="Clear member name"
+                                aria-label="Clear"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+                <span className="text-xs text-slate-500">
+                  {state.teams.length} teams registered in LMS 4.0 engine
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRosterModal(false)}
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all hover:scale-[1.02] cursor-pointer"
+                >
+                  Save & Finish
                 </button>
               </div>
             </div>

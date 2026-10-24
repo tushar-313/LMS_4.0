@@ -66,6 +66,7 @@ describe('1. QuestionViewer — Difficulty Controls & Second Chance Button', () 
         submittedAnswer="Option 1"
         answerJudgment={false}
         secondChanceUsed={false}
+        defaultControlsExpanded={true}
         onDisplayQuestion={vi.fn()}
         onDisplayTwoQuestions={vi.fn()}
         onSkipQuestion={vi.fn()}

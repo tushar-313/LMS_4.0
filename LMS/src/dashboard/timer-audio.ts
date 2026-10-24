@@ -70,6 +70,84 @@ class TimerAudioCueService {
     this.lastBeepedSecond = null
   }
 
+  /**
+   * Plays a time's up buzzer tone.
+   */
+  public playTimeUpBuzzer(): void {
+    try {
+      this.initOrResume()
+      if (!this.audioCtx || this.audioCtx.state !== 'running') return
+
+      const ctx = this.audioCtx
+      ;[0, 0.22].forEach((offset) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(220, ctx.currentTime + offset)
+        gain.gain.setValueAtTime(0.25, ctx.currentTime + offset)
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.18)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(ctx.currentTime + offset)
+        osc.stop(ctx.currentTime + offset + 0.18)
+      })
+    } catch {
+      // Audio suppressed
+    }
+  }
+
+  /**
+   * Plays a celebratory success chime (C5 -> E5 -> G5 -> C6).
+   */
+  public playSuccessChime(): void {
+    try {
+      this.initOrResume()
+      if (!this.audioCtx || this.audioCtx.state !== 'running') return
+
+      const ctx = this.audioCtx
+      const notes = [523.25, 659.25, 783.99, 1046.5]
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        const startTime = ctx.currentTime + i * 0.08
+        osc.frequency.setValueAtTime(freq, startTime)
+        gain.gain.setValueAtTime(0.2, startTime)
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.35)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(startTime)
+        osc.stop(startTime + 0.35)
+      })
+    } catch {
+      // Audio suppressed
+    }
+  }
+
+  /**
+   * Plays an incorrect error tone.
+   */
+  public playErrorTone(): void {
+    try {
+      this.initOrResume()
+      if (!this.audioCtx || this.audioCtx.state !== 'running') return
+
+      const ctx = this.audioCtx
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(150, ctx.currentTime)
+      gain.gain.setValueAtTime(0.22, ctx.currentTime)
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(ctx.currentTime)
+      osc.stop(ctx.currentTime + 0.35)
+    } catch {
+      // Audio suppressed
+    }
+  }
+
   private playBeep(freq: number, duration: number): void {
     try {
       this.initOrResume()

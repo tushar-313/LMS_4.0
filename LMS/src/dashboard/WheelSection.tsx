@@ -187,9 +187,6 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   }, [isFullScreen])
 
   const aliveMembers = activeTeam ? getEligibleMembersForWheel(activeTeam) : []
-  const eliminatedMembers = activeTeam
-    ? activeTeam.members.filter((m) => m.status === 'eliminated')
-    : []
 
   // Check for restored pending selection on mount / turn change
   useEffect(() => {
@@ -457,9 +454,9 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
               <span>🎡</span> {activeTeam.name}
             </span>
             <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700">
-              <span className="text-emerald-600">{aliveMembers.length} Left</span>
-              <span className="text-slate-400 mx-1">·</span>
-              <span className="text-red-500">{eliminatedMembers.length} Out</span>
+              <span className="text-emerald-600">{aliveMembers.length}</span>
+              <span className="text-slate-400 mx-1">/</span>
+              <span className="text-slate-600">{activeTeam.members.length}</span>
             </span>
           </div>
 
@@ -479,13 +476,6 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 >
                   <span className="text-[9px]">{isElim ? '✕' : '●'}</span>
                   <span>{m.name}</span>
-                  <span
-                    className={`text-[9px] uppercase px-1 rounded font-black ${
-                      isElim ? 'bg-red-200 text-red-800' : 'bg-emerald-200 text-emerald-900'
-                    }`}
-                  >
-                    {isElim ? 'Out' : 'Left'}
-                  </span>
                 </span>
               )
             })}
@@ -573,15 +563,9 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      `Apply No Elimination for ${activeTeam.name}? No members will be eliminated, and you may proceed to the next turn.`,
-                    )
-                  ) {
-                    clearPendingWheelResult(gameId, turnNumber)
-                    setFullScreen(false)
-                    onNoElimination()
-                  }
+                  clearPendingWheelResult(gameId, turnNumber)
+                  setFullScreen(false)
+                  onNoElimination()
                 }}
                 className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-colors cursor-pointer"
               >

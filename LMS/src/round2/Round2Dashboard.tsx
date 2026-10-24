@@ -14,9 +14,10 @@
  * - Step 4: Live Leaderboard (clean podium rankings, score changes, recap, and next question).
  */
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useRound2State } from './useRound2State'
 import type { OptionLetter } from './types'
+import { timerAudio } from '../dashboard/timer-audio'
 
 const DOMAIN_OPTIONS = [
   { id: 'all', code: 'all', label: 'All Domains' },
@@ -54,6 +55,7 @@ interface Round2TopTimerBannerProps {
   onAddSeconds?: (seconds: number) => void
   statusBadgeText?: string
   disabled?: boolean
+  timeUpCountdown?: number | null
 }
 
 /**
@@ -64,13 +66,13 @@ const Round2TopTimerBanner: React.FC<Round2TopTimerBannerProps> = ({
   timerStatus,
   onPause,
   onResume,
-  onAddSeconds,
-  statusBadgeText,
   disabled,
+  timeUpCountdown,
 }) => {
   const isRunning = timerStatus === 'running'
   const isPaused = timerStatus === 'paused'
-  const isExpired = timerStatus === 'expired' || (isRunning && remainingSeconds === 0)
+  const isTimeUpCounting = typeof timeUpCountdown === 'number'
+  const isExpired = timerStatus === 'expired' || (isRunning && remainingSeconds === 0) || isTimeUpCounting
 
   let colorClasses = 'bg-emerald-50 border-emerald-400 text-emerald-800'
   if (isExpired) {
@@ -82,17 +84,19 @@ const Round2TopTimerBanner: React.FC<Round2TopTimerBannerProps> = ({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3">
+    <div className="flex flex-wrap items-center justify-center gap-2">
       <div
-        className={`px-6 py-2 rounded-2xl border-2 shadow-xs flex items-center gap-3 transition-all ${colorClasses}`}
+        className={`px-3.5 sm:px-4 py-1 sm:py-1.5 rounded-xl border-2 shadow-xs flex items-center gap-2 transition-all ${colorClasses}`}
       >
-        <span className="text-xl md:text-3xl select-none">⏱️</span>
-        <span className="font-mono font-black text-3xl md:text-5xl tracking-tight">
+        <span className="text-base sm:text-lg select-none">⏱️</span>
+        <span className="font-mono font-black text-xl sm:text-2xl md:text-3xl tracking-tight">
           {remainingSeconds}s
         </span>
-        {(isExpired || isPaused || Boolean(statusBadgeText)) && (
-          <span className="text-[11px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-white/70 border border-current/20 text-slate-900">
-            {statusBadgeText || (isExpired ? 'EXPIRED' : 'PAUSED')}
+        {(isExpired || isPaused || isTimeUpCounting) && (
+          <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/70 border border-current/20 text-slate-900">
+            {isTimeUpCounting
+              ? `TIME'S UP • ${timeUpCountdown}s`
+              : (isExpired ? 'EXPIRED' : 'PAUSED')}
           </span>
         )}
       </div>
@@ -120,17 +124,6 @@ const Round2TopTimerBanner: React.FC<Round2TopTimerBannerProps> = ({
             <span>▶</span> Resume
           </button>
         )}
-        {onAddSeconds && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onAddSeconds(60)}
-            className="px-1.5 py-0.5 text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded shadow-2xs transition-all cursor-pointer active:scale-95 ml-0.5"
-            title="Add 60 seconds to timer (+60)"
-          >
-            +60s
-          </button>
-        )}
       </div>
     </div>
   )
@@ -141,10 +134,10 @@ export const Round2Dashboard: React.FC = () => {
     state,
     displayQuestion,
     hideQuestion,
-    proceedToEnterBids,
-    startSolvingTimer,
     setTeamBid,
     setTeamName,
+    setTeamMemberName,
+    setTeamRoster,
     setTimerDuration,
     addTimerSeconds,
     pauseTimer,
@@ -159,12 +152,75 @@ export const Round2Dashboard: React.FC = () => {
     resetRound2,
   } = useRound2State()
 
-  const [isEditingNames, setIsEditingNames] = useState(false)
+  const [isEditingRoster, setIsEditingRoster] = useState(true)
   const [showConfidentialAnswer, setShowConfidentialAnswer] = useState(false)
   const [showHistoryModal, setShowHistoryModal] = useState(false)
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false)
   const [isControlsExpanded, setIsControlsExpanded] = useState(false)
   const [isFullScreen, setIsFullScreen] = useState(false)
+  const controlsRef = useRef<HTMLDivElement>(null)
+
+  const handleStartRoundFromRoster = useCallback(() => {
+    setIsEditingRoster(false)
+    setIsFullScreen(true)
+    try {
+      if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {})
+      }
+    } catch {}
+  }, [])
+
+  // Automatically collapse controls when clicking anywhere outside
+  useEffect(() => {
+    if (!isControlsExpanded) return
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (controlsRef.current && !controlsRef.current.contains(event.target as Node)) {
+        setIsControlsExpanded(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('touchstart', handlePointerDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('touchstart', handlePointerDown)
+    }
+  }, [isControlsExpanded])
+
+  const handleImportRound1Teams = useCallback(() => {
+    try {
+      const rawR1 = localStorage.getItem('lms4_round1_qualified_teams')
+      if (rawR1) {
+        const parsed = JSON.parse(rawR1)
+        if (Array.isArray(parsed) && parsed.length >= 5) {
+          parsed.slice(0, 5).forEach((t, idx) => {
+            const teamId = state.teams[idx]?.id || `r2_team_${idx + 1}`
+            const teamName = t.name || `Team ${idx + 1}`
+            const members = Array.isArray(t.members) && t.members.length > 0
+              ? t.members.slice(0, 4)
+              : [`${teamName} - Member 1`, `${teamName} - Member 2`, `${teamName} - Member 3`, `${teamName} - Member 4`]
+            setTeamRoster(teamId, teamName, members)
+          })
+        }
+      }
+    } catch (err) {
+      console.error('Failed to import Round 1 teams:', err)
+    }
+  }, [state.teams, setTeamRoster])
+
+  const handleResetRound2Roster = useCallback(() => {
+    state.teams.forEach((t, idx) => {
+      const defaultName = `Team ${idx + 1}`
+      const defaultMembers = [
+        `${defaultName} - Member 1`,
+        `${defaultName} - Member 2`,
+        `${defaultName} - Member 3`,
+        `${defaultName} - Member 4`,
+      ]
+      setTeamRoster(t.id, defaultName, defaultMembers)
+    })
+  }, [state.teams, setTeamRoster])
 
   const toggleFullScreen = useCallback(() => {
     if (isFullScreen) {
@@ -206,20 +262,11 @@ export const Round2Dashboard: React.FC = () => {
     }
   }, [isFullScreen])
 
-  const handleDisplayQuestion = useCallback(() => {
-    setIsFullScreen(true)
-    try {
-      if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.().catch(() => {})
-      }
-    } catch {}
-    displayQuestion()
-  }, [displayQuestion])
+  const [timeUpCountdown, setTimeUpCountdown] = useState<number | null>(null)
 
   const {
     roundNumber,
     phase,
-    questionRevealed,
     teams,
     currentQuestion,
     timerTotalSeconds,
@@ -229,6 +276,87 @@ export const Round2Dashboard: React.FC = () => {
     selectedDomain,
     selectedDifficulty,
   } = state
+
+  // Sound effects: Audio countdown tone during final 5 seconds (5, 4, 3, 2, 1) matching Round 1
+  useEffect(() => {
+    const isQuestionPhase =
+      phase === 'QUESTION_ACTIVE' ||
+      phase === 'SOLVING_TIMER' ||
+      phase === 'TIMER_RUNNING' ||
+      phase === 'QUESTION_READING_TIMER'
+
+    if (timerStatus === 'running' && isQuestionPhase && timerRemainingSeconds > 0) {
+      timerAudio.tick(timerRemainingSeconds * 1000, true)
+    } else {
+      timerAudio.reset()
+    }
+  }, [phase, timerStatus, timerRemainingSeconds])
+
+  // Track timer expiration in question phase to show 2-second Time's Up popup and sound buzzer
+  useEffect(() => {
+    const isQuestionPhase =
+      phase === 'QUESTION_ACTIVE' ||
+      phase === 'SOLVING_TIMER' ||
+      phase === 'TIMER_RUNNING' ||
+      phase === 'QUESTION_READING_TIMER'
+
+    if (isQuestionPhase && timerStatus === 'expired' && timerRemainingSeconds === 0) {
+      if (timeUpCountdown === null) {
+        setTimeUpCountdown(2)
+        timerAudio.playTimeUpBuzzer()
+      }
+    } else if (phase === 'ANSWER_ENTRY' || phase === 'LEADERBOARD' || phase === 'ENTER_BIDS') {
+      if (timeUpCountdown !== null) {
+        setTimeUpCountdown(null)
+      }
+    }
+  }, [phase, timerStatus, timerRemainingSeconds, timeUpCountdown])
+
+  // 2-second countdown ticker for Time's Up popup
+  useEffect(() => {
+    if (timeUpCountdown === null) return
+
+    if (timeUpCountdown <= 0) {
+      setTimeUpCountdown(null)
+      skipToAnswerEntry()
+      return
+    }
+
+    const timeout = setTimeout(() => {
+      setTimeUpCountdown((prev) => (prev !== null ? prev - 1 : null))
+    }, 1000)
+
+    return () => clearTimeout(timeout)
+  }, [timeUpCountdown, skipToAnswerEntry])
+
+  const handleDisplayQuestion = useCallback(() => {
+    timerAudio.initOrResume()
+    setIsFullScreen(true)
+    try {
+      if (typeof document !== 'undefined' && document.documentElement && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {})
+      }
+    } catch {}
+    displayQuestion()
+  }, [displayQuestion])
+
+  const handleSkipToAnswerEntry = useCallback(() => {
+    if (timeUpCountdown !== null) setTimeUpCountdown(null)
+    timerAudio.playTimeUpBuzzer()
+    skipToAnswerEntry()
+  }, [timeUpCountdown, skipToAnswerEntry])
+
+  const handleLockAnswers = useCallback(() => {
+    timerAudio.initOrResume()
+    revealAnswersAndCalculateScores()
+    // Play celebratory chime if any team answered correctly, or error tone if none
+    const anyCorrect = teams.some((t) => t.chosenOption === currentQuestion?.correctOption)
+    if (anyCorrect) {
+      timerAudio.playSuccessChime()
+    } else {
+      timerAudio.playErrorTone()
+    }
+  }, [revealAnswersAndCalculateScores, teams, currentQuestion])
 
   // Sort teams for leaderboard by score descending
   const sortedTeams = [...teams].sort((a, b) => b.score - a.score)
@@ -241,150 +369,273 @@ export const Round2Dashboard: React.FC = () => {
     <div
       className={
         isFullScreen
-          ? 'fixed inset-0 w-screen h-screen min-h-screen z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-y-auto p-3 sm:p-6 space-y-4 font-sans select-none'
+          ? 'fixed inset-0 w-screen h-screen max-h-screen z-50 bg-white text-slate-900 flex flex-col overflow-hidden font-sans select-none'
           : 'min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans select-none'
       }
     >
-      {/* ─── Top Ribbon (Matches Round 1 Organizer Header) ───────────────────── */}
-      <header className="bg-white border-b border-slate-200 px-4 py-2.5 shadow-2xs sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Branding & Round 1 Switch */}
-          <div className="flex items-center gap-3">
-            <a
-              href="/"
-              className="p-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 shadow-2xs"
-              title="Return to Round 1 Dashboard"
-            >
-              <span>←</span>
-              <span>Round 1</span>
-            </a>
+      {/* ─── Top Ribbon (Matches Round 1 Organizer Header, Hidden in Full Screen) ─── */}
+      {!isFullScreen && (
+        <header className="bg-white border-b border-slate-200 shadow-2xs sticky top-0 z-30 shrink-0 px-4 py-2">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            {/* Left: Branding & Round 1 Switch */}
+            <div className="flex items-center gap-3">
+              <a
+                href="/"
+                className="p-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 shadow-2xs"
+                title="Return to Round 1 Dashboard"
+              >
+                <span>←</span>
+                <span>Round 1</span>
+              </a>
 
-            <div className="h-4 w-px bg-slate-200" />
+              <div className="h-4 w-px bg-slate-200" />
 
-            <div className="flex items-center gap-2">
-              <span className="text-lg">🎯</span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900">
-                    Round 2: Bidding Arena
-                  </h1>
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-black uppercase tracking-wider">
-                    Question #{roundNumber}
-                  </span>
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🎯</span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900">
+                      Round 2: Bidding Arena
+                    </h1>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-black uppercase tracking-wider">
+                      Question #{roundNumber}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  5 Teams • 1,000 Pts Baseline • Elevate • TantraFiesta &apos;26 • IIIT Nagpur
-                </p>
               </div>
             </div>
+
+            {/* Right: Actions */}
+            <div className="flex items-center gap-2">
+              {/* Fullscreen Toggle */}
+              <button
+                type="button"
+                onClick={toggleFullScreen}
+                className="p-1.5 px-2.5 rounded-lg border text-xs font-bold transition-all flex items-center gap-1 shadow-2xs cursor-pointer bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200"
+                title="Enter Full Screen Presentation"
+              >
+                <span>⛶</span>
+                <span>Full Screen</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLeaderboardModal(true)}
+                className="p-1.5 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                title="View Live Leaderboard Anytime"
+              >
+                <span>🏆</span>
+                <span>Leaderboard</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(true)}
+                className="p-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
+                title="View History of Completed Rounds"
+              >
+                <span>📊</span>
+                <span>History ({history.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsEditingRoster(true)}
+                className={`p-1.5 px-2.5 rounded-lg text-xs font-bold transition-all border shadow-2xs ${
+                  isEditingRoster
+                    ? 'bg-indigo-600 text-white border-indigo-700'
+                    : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
+                }`}
+                title="Edit Team Names & Member Rosters"
+                aria-label="Edit Team Names & Member Rosters"
+              >
+                <span>👥</span>
+                <span className="hidden sm:inline ml-1">Roster</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Reset Round 2? All team scores will reset to 1,000 points and history will be cleared.',
+                    )
+                  ) {
+                    resetRound2()
+                    setIsEditingRoster(true)
+                    setIsFullScreen(false)
+                  }
+                }}
+                className="p-1.5 px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-all border border-red-200"
+                title="Reset Round 2 to Initial Baseline"
+              >
+                ↺ Reset
+              </button>
+            </div>
           </div>
+        </header>
+      )}
 
+      {/* ─── Floating Exit Full Screen Button in Full Screen ─────────────────── */}
+      {isFullScreen && (
+        <button
+          type="button"
+          onClick={toggleFullScreen}
+          className="fixed top-2.5 right-3 z-50 p-1.5 px-3 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-xs font-bold shadow-md backdrop-blur-xs transition-all flex items-center gap-1.5 cursor-pointer opacity-75 hover:opacity-100"
+          title="Exit Full Screen (Esc)"
+        >
+          <span>⤓</span>
+          <span>Exit Full Screen</span>
+        </button>
+      )}
 
+      {/* ─── 5-Team Roster Edit Drawer (Available anytime) ─────────────────── */}
+      {isEditingRoster && (
+        <div className="bg-indigo-50/80 border-b border-indigo-200 p-3 sm:p-4 animate-in slide-in-from-top-1 shadow-sm">
+          <div className="max-w-7xl mx-auto space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-indigo-200/70">
+              <div>
+                <span className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
+                  <span>👥</span> Configure 5 Team Names & Member Rosters (Round 2)
+                </span>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Enter team names and all 4 members per team. Names appear during bidding, solving, answer verification, and leaderboard standings.
+                </p>
+              </div>
 
-          {/* Right: Actions */}
-          <div className="flex items-center gap-2">
-            {/* Fullscreen Toggle */}
-            <button
-              type="button"
-              onClick={toggleFullScreen}
-              className={`p-1.5 px-2.5 rounded-lg border text-xs font-bold transition-all flex items-center gap-1 shadow-2xs cursor-pointer ${
-                isFullScreen
-                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 border-slate-300'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-              }`}
-              title={isFullScreen ? 'Exit Full Screen Presentation' : 'Enter Full Screen Presentation'}
-            >
-              <span>{isFullScreen ? '⤓' : '⛶'}</span>
-              <span>{isFullScreen ? 'Exit Full Screen' : 'Full Screen'}</span>
-            </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleImportRound1Teams}
+                  className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                  title="Import Qualified 5 Teams & Members from Round 1"
+                >
+                  📥 Import from Round 1
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetRound2Roster}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                  title="Restore default team roster"
+                >
+                  ⚡ Restore Defaults
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartRoundFromRoster}
+                  className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold shadow-2xs hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Done editing, start round in full screen"
+                  aria-label="Done • Start Round 2"
+                >
+                  <span>🚀</span>
+                  <span>Done • Start Round 2 →</span>
+                </button>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowLeaderboardModal(true)}
-              className="p-1.5 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
-              title="View Live Leaderboard Anytime"
-            >
-              <span>🏆</span>
-              <span>Leaderboard</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowHistoryModal(true)}
-              className="p-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1 cursor-pointer"
-              title="View History of Completed Rounds"
-            >
-              <span>📊</span>
-              <span>History ({history.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsEditingNames(!isEditingNames)}
-              className={`p-1.5 px-2.5 rounded-lg text-xs font-bold transition-all border shadow-2xs ${
-                isEditingNames
-                  ? 'bg-indigo-600 text-white border-indigo-700'
-                  : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-300'
-              }`}
-              title="Edit Team Names"
-            >
-              <span>✏️</span>
-              <span className="hidden sm:inline ml-1">Names</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Reset Round 2? All team scores will reset to 1,000 points and history will be cleared.',
-                  )
-                ) {
-                  resetRound2()
-                }
-              }}
-              className="p-1.5 px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-all border border-red-200"
-              title="Reset Round 2 to Initial Baseline"
-            >
-              ↺ Reset
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ─── Team Names Edit Drawer (Optional) ─────────────────────────────── */}
-      {isEditingNames && (
-        <div className="bg-indigo-50/60 border-b border-indigo-200 p-2.5 animate-in slide-in-from-top-1">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-bold text-indigo-900 flex items-center gap-1">
-              <span>✏️</span> Edit 5 Team Names:
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {teams.map((t, idx) => (
-                <div key={t.id} className="flex items-center gap-1">
-                  <span className="text-xs font-mono text-slate-400">#{idx + 1}</span>
-                  <input
-                    type="text"
-                    value={t.name}
-                    onChange={(e) => setTeamName(t.id, e.target.value)}
-                    className="w-28 px-2 py-0.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
-                  />
+                <div key={t.id} className="p-3 bg-white border border-slate-200 rounded-xl space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                    <span className="text-xs font-mono font-black" style={{ color: t.color }}>
+                      Team #{idx + 1}
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-400">
+                      4 Members
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
+                      Team Name:
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        aria-label={`Team ${idx + 1} Name`}
+                        value={t.name}
+                        onChange={(e) => setTeamName(t.id, e.target.value)}
+                        className="w-full px-2 py-1 pr-6 bg-slate-50 border border-slate-300 rounded text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                        placeholder={`Team ${idx + 1}`}
+                      />
+                      {Boolean(t.name) && (
+                        <button
+                          type="button"
+                          onClick={() => setTeamName(t.id, '')}
+                          className="absolute right-1.5 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
+                          title="Clear team name"
+                          aria-label="Clear"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                      Members (4):
+                    </label>
+                    {[0, 1, 2, 3].map((mIdx) => (
+                      <div key={mIdx} className="flex items-center gap-1">
+                        <span className="text-[10px] text-slate-400 font-mono w-3">
+                          {mIdx + 1}
+                        </span>
+                        <div className="relative flex-1 flex items-center">
+                          <input
+                            type="text"
+                            aria-label={`Team ${idx + 1} Member ${mIdx + 1}`}
+                            value={t.members?.[mIdx] ?? ''}
+                            onChange={(e) => setTeamMemberName(t.id, mIdx, e.target.value)}
+                            className="w-full px-1.5 py-0.5 pr-5 bg-slate-50 border border-slate-200 rounded text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                            placeholder={`Member ${mIdx + 1}`}
+                          />
+                          {Boolean(t.members?.[mIdx]) && (
+                            <button
+                              type="button"
+                              onClick={() => setTeamMemberName(t.id, mIdx, '')}
+                              className="absolute right-1 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
+                              title="Clear member name"
+                              aria-label="Clear"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => setIsEditingNames(false)}
-              className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-bold shadow-2xs hover:bg-indigo-700 cursor-pointer"
-            >
-              Done
-            </button>
+
+            {/* Bottom Actions Bar */}
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-indigo-200/70">
+              <span className="text-xs text-indigo-950 font-bold">
+                5 participating teams configured with 1,000 baseline points each.
+              </span>
+              <button
+                type="button"
+                onClick={handleStartRoundFromRoster}
+                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto"
+                title="Start Round 2 in Full Screen presentation mode"
+              >
+                <span>🚀</span>
+                <span>Start Round 2 →</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* ─── Main Viewport Area ─────────────────────────────────────────────── */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 flex flex-col justify-start space-y-4">
+      <main
+        className={
+          isFullScreen
+            ? 'flex-1 min-h-0 w-full px-4 sm:px-8 py-2 flex flex-col justify-start gap-2 overflow-y-auto'
+            : 'flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 flex flex-col justify-start space-y-4'
+        }
+      >
         {/* Organizer Control Strip (Identical to Round 1) */}
         <div className="w-full">
           {!isControlsExpanded ? (
@@ -400,7 +651,11 @@ export const Round2Dashboard: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2 shadow-2xs animate-in fade-in duration-150">
+            <div
+              ref={controlsRef}
+              data-testid="r2-organizer-control-strip"
+              className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2 shadow-2xs animate-in fade-in duration-150"
+            >
               {/* Left: Confidential Settings / Dropdowns */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
@@ -517,171 +772,59 @@ export const Round2Dashboard: React.FC = () => {
           )}
         </div>
 
-        {/* ─── PHASE 1: QUESTION DISPLAY & READING TIMER ───────────────────────── */}
-        {(phase === 'QUESTION_READING_TIMER' || phase === 'QUESTION_BIDDING') && (
-          <div className="space-y-4 max-w-4xl mx-auto w-full py-2">
-            {!questionRevealed ? (
-              /* Question Hidden State (Before Organiser Clicks Display — Matches Round 1) */
-              <div className="p-8 md:p-12 bg-white border border-slate-200 rounded-2xl shadow-xs text-center space-y-6 max-w-3xl mx-auto w-full my-auto">
-                <div className="space-y-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black uppercase tracking-wider">
-                    Question #{roundNumber} • Confidential / Hidden
-                  </span>
-                  <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">
-                    Question #{roundNumber} Ready to Display
-                  </h2>
-                </div>
-
-                <div className="flex justify-center pt-2">
-                  <button
-                    type="button"
-                    onClick={handleDisplayQuestion}
-                    className="px-8 py-4 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-base md:text-lg rounded-2xl shadow-lg transition-all hover:scale-[1.02] cursor-pointer flex items-center gap-2.5"
-                  >
-                    <span className="text-xl">▶</span> Display Question & Start Timer
-                  </button>
-                </div>
-
-                {/* 5-Team Balances Preview */}
-                <div className="pt-4 border-t border-slate-100">
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 font-extrabold block pb-2.5">
-                    Current Team Standings:
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {teams.map((t) => (
-                      <div key={t.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                        <div className="flex items-center justify-center gap-1 mb-1">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: t.color }}
-                          />
-                          <span className="text-xs font-black text-slate-800 truncate">{t.name}</span>
-                        </div>
-                        <span className="text-sm font-extrabold text-slate-900">{t.score.toLocaleString()} pts</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <>
-                {/* Question Card (Revealed — Only Question Text, No Options, No Bids Yet) */}
-                {currentQuestion ? (
-                  <div className="p-6 md:p-8 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-6 text-center">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 text-left">
-                      <div className="flex items-center gap-2">
-                        <span className="px-3 py-1 rounded-lg bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-black uppercase tracking-wider">
-                          Question #{roundNumber}
-                        </span>
-                        <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                          Reading & Discussion Timer
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={hideQuestion}
-                        className="px-2.5 py-1 text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg shadow-2xs transition-colors cursor-pointer"
-                        title="Hide question"
-                      >
-                        Hide Question
-                      </button>
-                    </div>
-
-                    {/* Prominent Round 1 Timer Banner */}
-                    <div className="flex flex-col items-center justify-center gap-1 pt-1">
-                      <Round2TopTimerBanner
-                        remainingSeconds={timerRemainingSeconds}
-                        timerStatus={timerStatus}
-                        onPause={pauseTimer}
-                        onResume={resumeTimer}
-                        onAddSeconds={addTimerSeconds}
-                        statusBadgeText="READING"
-                      />
-                      <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 pt-1">
-                        {timerRemainingSeconds} seconds remaining
-                      </span>
-                    </div>
-
-                    {/* Centered Question Text (Matching Round 1) */}
-                    <h3 className="text-2xl md:text-4xl lg:text-5xl font-black text-slate-900 leading-snug text-center tracking-tight py-4 max-w-4xl mx-auto">
-                      {currentQuestion.questionText}
-                    </h3>
-
-                    {/* Action to proceed to Bidding */}
-                    <div className="pt-4 border-t border-slate-100 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={proceedToEnterBids}
-                        className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-md transition-all flex items-center gap-2 cursor-pointer hover:scale-[1.02]"
-                      >
-                        <span>💰</span>
-                        <span>Enter Bids Now →</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-12 text-center text-slate-500 font-bold bg-white rounded-2xl border border-slate-200 shadow-xs">
-                    No question loaded. Click &quot;Swap Question&quot; in controls above to draw one.
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {/* ─── PHASE 2: ENTER BIDS SCREEN ───────────────────────────────────────── */}
+        {/* ─── PHASE 1: ENTER BIDS (BEFORE DISPLAYING QUESTION) ───────────────── */}
         {phase === 'ENTER_BIDS' && (
-          <div className="space-y-4 max-w-5xl mx-auto w-full py-2">
-            {/* Question Reference Card */}
-            {currentQuestion && (
-              <div className="p-6 md:p-8 bg-white border border-slate-200 rounded-2xl shadow-xs text-center space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-left">
-                  <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-xs font-bold uppercase">
-                    Question #{roundNumber}
-                  </span>
-                  <span className="text-xs font-bold text-slate-500">
-                    Bids Entry Screen
-                  </span>
-                </div>
-                <h3 className="text-xl md:text-3xl font-black text-slate-900 leading-snug text-center tracking-tight max-w-4xl mx-auto py-1">
-                  {currentQuestion.questionText}
-                </h3>
+          <div
+            className={
+              isFullScreen
+                ? 'flex-1 min-h-0 w-full max-w-7xl mx-auto flex flex-col justify-between py-2 gap-3'
+                : 'space-y-4 max-w-5xl mx-auto w-full py-2'
+            }
+          >
+            {/* Confidential Bidding Header - Compact / Small */}
+            <div className="py-2 px-3 bg-white border border-slate-200 rounded-xl shadow-2xs text-center flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-black uppercase tracking-wider">
+                  Question #{roundNumber} • Bidding Phase (Confidential / Hidden)
+                </span>
               </div>
-            )}
+              <div className="text-xs font-bold">
+                {allBidsEntered ? (
+                  <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+                    All 5 teams have bid ✓
+                  </span>
+                ) : (
+                  <span className="text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
+                    Enter bids to continue
+                  </span>
+                )}
+              </div>
+            </div>
 
             {/* 5-Team Bidding Panel */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm md:text-base font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <span>💰</span> Enter Points Bid by Each Team
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Host enters each team&apos;s wager. Points are added if correct, deducted if wrong.
-                  </p>
-                </div>
-                <div className="text-xs font-bold">
-                  {allBidsEntered ? (
-                    <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-                      All 5 teams have bid ✓
-                    </span>
-                  ) : (
-                    <span className="text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
-                      Enter bids to continue
-                    </span>
-                  )}
-                </div>
-              </div>
-
+            <div
+              className={
+                isFullScreen
+                  ? 'flex-1 min-h-0 flex flex-col justify-between bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs gap-3'
+                  : 'bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4'
+              }
+            >
               {/* 5-Team Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div
+                className={
+                  isFullScreen
+                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 flex-1 min-h-0'
+                    : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5'
+                }
+              >
                 {teams.map((team, idx) => {
                   const hasBid = team.currentBid > 0
                   return (
                     <div
                       key={team.id}
-                      className={`flex flex-col justify-between p-3.5 rounded-xl border transition-all ${
+                      className={`flex flex-col justify-between p-4 rounded-xl border transition-all ${
+                        isFullScreen ? 'h-full' : ''
+                      } ${
                         hasBid
                           ? 'bg-indigo-50/40 border-indigo-300 shadow-xs'
                           : 'bg-white border-slate-200'
@@ -689,34 +832,34 @@ export const Round2Dashboard: React.FC = () => {
                     >
                       <div>
                         {/* Team Name & Current Balance */}
-                        <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
+                        <div className="flex items-center justify-between gap-1 pb-2 border-b border-slate-100">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              className="w-3 h-3 rounded-full shrink-0"
                               style={{ backgroundColor: team.color }}
                             />
-                            <span className="text-xs font-black text-slate-900 truncate" title={team.name}>
+                            <span className="text-sm font-black text-slate-900 truncate" title={team.name}>
                               {team.name}
                             </span>
                           </div>
-                          <span className="text-[10px] font-mono font-bold text-slate-400">
+                          <span className="text-xs font-mono font-bold text-slate-400">
                             #{idx + 1}
                           </span>
                         </div>
 
-                        <div className="py-2">
+                        <div className="py-2.5">
                           <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
                             Balance
                           </span>
-                          <span className="text-base font-extrabold text-slate-900">
-                            {team.score.toLocaleString()} <span className="text-[10px] text-slate-500 font-semibold">pts</span>
+                          <span className="text-lg font-black text-slate-900">
+                            {team.score.toLocaleString()} <span className="text-xs text-slate-500 font-semibold">pts</span>
                           </span>
                         </div>
                       </div>
 
-                      {/* Bid Input */}
-                      <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                        <label className="text-[11px] font-extrabold text-slate-700 block">
+                      {/* Bid Input - Big Boxes */}
+                      <div className="space-y-2 pt-2.5 border-t border-slate-100">
+                        <label className="text-xs font-black text-slate-700 block">
                           Bid Points:
                         </label>
                         <input
@@ -726,35 +869,35 @@ export const Round2Dashboard: React.FC = () => {
                           value={team.currentBid === 0 ? '' : team.currentBid}
                           placeholder="0"
                           onChange={(e) => setTeamBid(team.id, Number(e.target.value))}
-                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-base font-extrabold text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-center shadow-2xs"
+                          className="w-full px-3 py-3 sm:py-3.5 bg-slate-50 hover:bg-white border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-xl text-2xl sm:text-3xl font-black text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-center shadow-xs transition-all"
                         />
 
                         {/* Quick Chips */}
-                        <div className="grid grid-cols-4 gap-1 pt-0.5">
+                        <div className="grid grid-cols-4 gap-1 pt-1">
                           {[50, 100, 200, 500].map((preset) => (
                             <button
                               key={preset}
                               type="button"
                               onClick={() => setTeamBid(team.id, (team.currentBid || 0) + preset)}
-                              className="py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold rounded border border-slate-200 transition-colors"
+                              className="py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg border border-slate-200 transition-colors cursor-pointer"
                             >
                               +{preset}
                             </button>
                           ))}
                         </div>
 
-                        <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-1 pt-1">
                           <button
                             type="button"
                             onClick={() => setTeamBid(team.id, Math.max(100, team.score))}
-                            className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 px-1 cursor-pointer"
+                            className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-1 cursor-pointer"
                           >
                             All-in
                           </button>
                           <button
                             type="button"
                             onClick={() => setTeamBid(team.id, 0)}
-                            className="text-[10px] font-bold text-slate-400 hover:text-slate-600 px-1 cursor-pointer"
+                            className="text-xs font-bold text-slate-400 hover:text-slate-600 px-1 cursor-pointer"
                           >
                             Clear
                           </button>
@@ -765,98 +908,157 @@ export const Round2Dashboard: React.FC = () => {
                 })}
               </div>
 
-              {/* Start Solving Timer Button */}
+              {/* Display Question & Start Timer Action */}
               <div className="pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
-                <span className="text-xs text-slate-500">
-                  Total points wagered this question: <strong className="text-slate-800">{totalBiddedPoints} pts</strong>
+                <span className="text-xs text-slate-500 font-semibold">
+                  Total points at stake: <strong className="text-indigo-600 font-black">{totalBiddedPoints} pts</strong>
                 </span>
 
                 <button
                   type="button"
-                  onClick={startSolvingTimer}
-                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer ml-auto"
+                  onClick={handleDisplayQuestion}
+                  className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-lg transition-all flex items-center gap-2.5 cursor-pointer ml-auto hover:scale-[1.02]"
                 >
-                  <span>⏱</span>
-                  <span>Start Solving Timer (Reveal Options) →</span>
+                  <span className="text-lg">▶</span>
+                  <span>Display Question & Start Timer →</span>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* ─── PHASE 3: SOLVING TIMER WITH OPTIONS REVEALED ─────────────────────── */}
-        {(phase === 'SOLVING_TIMER' || phase === 'TIMER_RUNNING') && (
-          <div className="space-y-4 max-w-5xl mx-auto w-full py-2">
-            {/* Question Card & Revealed Options (Matching Round 1 Typography & 2x2 Grid) */}
-            {currentQuestion && (
-              <div className="p-6 md:p-8 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-6 text-center">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-left">
-                  <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-xs font-bold uppercase">
-                    Question #{roundNumber}
-                  </span>
-                  <span className="text-xs font-bold text-indigo-600">
-                    Bids Locked ({totalBiddedPoints} pts at stake)
-                  </span>
+        {/* ─── PHASE 2: DISPLAY QUESTION WITH OPTIONS & TIMER (ROUND 1 STYLE) ─── */}
+        {(phase === 'QUESTION_ACTIVE' ||
+          phase === 'SOLVING_TIMER' ||
+          phase === 'TIMER_RUNNING' ||
+          phase === 'QUESTION_READING_TIMER' ||
+          phase === 'QUESTION_BIDDING') && (
+          <div
+            className={
+              isFullScreen
+                ? 'w-full h-full flex-1 min-h-0 flex flex-col justify-between max-w-6xl mx-auto py-1 gap-2'
+                : 'space-y-3 max-w-5xl mx-auto w-full py-1'
+            }
+          >
+            {currentQuestion ? (
+              <div
+                className={
+                  isFullScreen
+                    ? 'flex-1 min-h-0 w-full flex flex-col justify-between py-1 text-center gap-2'
+                    : 'p-4 sm:p-5 bg-white border border-slate-200 rounded-2xl shadow-xs text-center space-y-3'
+                }
+              >
+                {/* Header Strip with Question #, Points, Centered Timer, and Hide Question */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 text-left shrink-0">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-xs font-bold uppercase">
+                      Question #{roundNumber}
+                    </span>
+                    <span className="text-xs font-bold text-indigo-600">
+                      Bids Locked • {totalBiddedPoints} pts at stake
+                    </span>
+                  </div>
+
+                  {/* Centered Timer Banner */}
+                  <div className="flex items-center gap-2">
+                    <Round2TopTimerBanner
+                      remainingSeconds={timerRemainingSeconds}
+                      timerStatus={timerStatus}
+                      onPause={pauseTimer}
+                      onResume={resumeTimer}
+                      timeUpCountdown={timeUpCountdown}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={hideQuestion}
+                    className="px-2 py-1 text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg shadow-2xs transition-colors cursor-pointer"
+                    title="Hide question"
+                  >
+                    Hide Question
+                  </button>
                 </div>
 
-                {/* Prominent Round 1 Timer Banner */}
-                <div className="flex flex-col items-center justify-center gap-1 pt-1">
-                  <Round2TopTimerBanner
-                    remainingSeconds={timerRemainingSeconds}
-                    timerStatus={timerStatus}
-                    onPause={pauseTimer}
-                    onResume={resumeTimer}
-                    onAddSeconds={addTimerSeconds}
-                    statusBadgeText="SOLVING TIME"
-                  />
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 pt-1">
-                    {timerRemainingSeconds} seconds remaining
-                  </span>
+                {/* Centered Question Text (Auto-scaled to fit without scrolling) */}
+                <div className="flex-shrink-0 my-auto py-1">
+                  <h3
+                    className={`font-black text-slate-900 leading-snug text-center tracking-tight max-w-5xl mx-auto ${
+                      isFullScreen
+                        ? 'text-xl sm:text-2xl md:text-3xl lg:text-4xl'
+                        : 'text-lg sm:text-xl md:text-2xl lg:text-3xl max-w-4xl'
+                    }`}
+                  >
+                    {currentQuestion.questionText}
+                  </h3>
                 </div>
 
-                {/* Centered Question Text (Matching Round 1) */}
-                <h3 className="text-2xl md:text-4xl lg:text-5xl font-black text-slate-900 leading-snug text-center tracking-tight py-2 max-w-4xl mx-auto">
-                  {currentQuestion.questionText}
-                </h3>
-
-                {/* 2x2 Option Cards Grid (Matching Round 1 exactly) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl mx-auto w-full pt-2">
+                {/* 2x2 Option Cards Grid (Sized to fit perfectly in viewport) */}
+                <div
+                  className={`grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3 w-full mx-auto my-auto ${
+                    isFullScreen ? 'max-w-5xl' : 'max-w-4xl'
+                  }`}
+                >
                   {currentQuestion.options.map((opt) => (
                     <div
                       key={opt.label}
-                      className="flex items-start text-left p-4 md:p-5 rounded-2xl border-2 text-base md:text-xl font-bold transition-all shadow-xs border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-800"
+                      className={`flex items-center text-left rounded-xl border-2 font-bold transition-all shadow-xs border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-800 ${
+                        isFullScreen ? 'p-3 sm:p-3.5 text-base sm:text-lg md:text-xl' : 'p-2.5 sm:p-3 text-sm sm:text-base md:text-lg'
+                      }`}
                     >
-                      <span className="flex-shrink-0 w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-xl border-2 font-black text-sm md:text-base mr-3.5 bg-slate-100 text-slate-700 border-slate-300 shadow-2xs">
+                      <span
+                        className={`flex-shrink-0 flex items-center justify-center rounded-lg border-2 font-black mr-3 bg-slate-100 text-slate-700 border-slate-300 shadow-2xs ${
+                          isFullScreen ? 'w-8 h-8 sm:w-9 sm:h-9 text-sm sm:text-base' : 'w-7 h-7 sm:w-8 sm:h-8 text-xs sm:text-sm'
+                        }`}
+                      >
                         {opt.label}
                       </span>
-                      <span className="flex-grow leading-relaxed pt-0.5">{opt.text}</span>
+                      <span className="flex-grow leading-relaxed">{opt.text}</span>
                     </div>
                   ))}
                 </div>
 
-                {/* Time Up / Enter Answers Action */}
-                <div className="pt-4 border-t border-slate-100 flex justify-center">
+                {/* Bottom Bar: Compact Team Bids + Time Up Action */}
+                <div className="pt-2 border-t border-slate-100 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2">
+                  {/* Bids quick strip */}
+                  <div className="grid grid-cols-5 gap-1.5 flex-1 min-w-0">
+                    {teams.map((t) => (
+                      <div
+                        key={t.id}
+                        className="p-1 px-1.5 bg-slate-50 border border-slate-200 rounded-lg text-left"
+                      >
+                        <div className="flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
+                          <span className="text-[10px] font-bold text-slate-700 truncate">{t.name}</span>
+                        </div>
+                        <span className="text-[10px] font-extrabold text-indigo-600 block">
+                          Bid: {t.currentBid} pts
+                        </span>
+                        {t.members && t.members.length > 0 && (
+                          <span className="text-[9px] text-slate-400 block truncate" title={t.members.join(', ')}>
+                            {t.members.join(', ')}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Time Up / Enter Answers Action */}
                   <button
                     type="button"
-                    onClick={skipToAnswerEntry}
-                    className="px-7 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-md transition-all flex items-center gap-2 cursor-pointer hover:scale-[1.02]"
+                    onClick={handleSkipToAnswerEntry}
+                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer hover:scale-[1.02] shrink-0"
                   >
                     <span>⏹</span>
                     <span>Time Up / Enter Answers Now →</span>
                   </button>
                 </div>
               </div>
+            ) : (
+              <div className="p-12 text-center text-slate-500 font-bold bg-white rounded-2xl border border-slate-200 shadow-xs">
+                No question loaded. Click &quot;Swap Question&quot; in controls above to draw one.
+              </div>
             )}
-
-            {/* Bids quick strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-left">
-              {teams.map((t) => (
-                <div key={t.id} className="p-2.5 bg-white border border-slate-200 rounded-xl">
-                  <span className="text-[10px] font-bold text-slate-500 block truncate">{t.name}</span>
-                  <span className="text-xs font-extrabold text-slate-900">Bid: {t.currentBid} pts</span>
-                </div>
-              ))}
-            </div>
           </div>
         )}
 
@@ -865,100 +1067,41 @@ export const Round2Dashboard: React.FC = () => {
           const isResultsRevealed = teams.some((t) => t.isCorrect !== null)
 
           return (
-            <div className="space-y-4 max-w-5xl mx-auto w-full py-2">
-              {/* Top Bar Notice */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs font-black uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                    <span>⏰</span> {isResultsRevealed ? 'Results Revealed' : "Time's Up!"}
-                  </span>
-                  <h2 className="text-base md:text-lg font-black text-slate-900">
-                    {isResultsRevealed
-                      ? 'Answer Results & Score Changes'
-                      : 'Step 2: Enter Option Chosen by Each Team'}
-                  </h2>
-                </div>
-
-                {/* Confidential Answer Reveal Button */}
-                {!isResultsRevealed ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowConfidentialAnswer(!showConfidentialAnswer)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 shadow-2xs cursor-pointer"
-                  >
-                    <span>👁</span>
-                    <span>{showConfidentialAnswer ? 'Hide Correct Key' : 'Reveal Correct Key'}</span>
-                  </button>
-                ) : (
-                  <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black">
-                    Official Answer: Option {currentQuestion?.correctOption} ✓
-                  </span>
-                )}
-              </div>
-
-              {/* Question & Options Reference (Matches Round 1 Style) */}
-              {currentQuestion && (
-                <div className="p-6 md:p-8 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-5 text-center">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-left">
-                    <span className="text-xs font-bold text-slate-500">Question #{roundNumber}</span>
-                    {(showConfidentialAnswer || isResultsRevealed) && (
+            <div
+              className={
+                isFullScreen
+                  ? 'space-y-4 max-w-6xl mx-auto w-full py-2'
+                  : 'space-y-4 max-w-5xl mx-auto w-full py-2'
+              }
+            >
+              {/* 5-Team Answer Adjudication Rows */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    {isResultsRevealed ? 'Team Outcomes & Score Updates:' : 'Select Option Chosen by Each Team:'}
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    {showConfidentialAnswer && !isResultsRevealed && (
                       <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black">
-                        Correct Answer: {currentQuestion.correctOption}
+                        Correct Answer: {currentQuestion?.correctOption}
+                      </span>
+                    )}
+                    {!isResultsRevealed ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowConfidentialAnswer(!showConfidentialAnswer)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 shadow-2xs cursor-pointer"
+                      >
+                        <span>👁</span>
+                        <span>{showConfidentialAnswer ? 'Hide Correct Key' : 'Reveal Correct Key'}</span>
+                      </button>
+                    ) : (
+                      <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black">
+                        Official Answer: Option {currentQuestion?.correctOption} ✓
                       </span>
                     )}
                   </div>
-
-                  {/* Centered Question Text */}
-                  <h3 className="text-xl md:text-3xl lg:text-4xl font-black text-slate-900 leading-snug text-center tracking-tight max-w-4xl mx-auto py-1">
-                    {currentQuestion.questionText}
-                  </h3>
-
-                  {/* 2x2 Option Cards Grid (Round 1 Style; highlights correct option when revealed) */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl mx-auto w-full pt-1">
-                    {currentQuestion.options.map((opt) => {
-                      const isTheCorrect = opt.label === currentQuestion.correctOption
-                      const highlightAsCorrect = (isResultsRevealed || showConfidentialAnswer) && isTheCorrect
-
-                      return (
-                        <div
-                          key={opt.label}
-                          className={`flex items-start text-left p-4 md:p-5 rounded-2xl border-2 text-base md:text-xl font-bold transition-all shadow-xs ${
-                            highlightAsCorrect
-                              ? 'border-emerald-600 bg-emerald-100 ring-4 ring-emerald-500 text-emerald-950 font-black shadow-lg scale-[1.01]'
-                              : isResultsRevealed
-                              ? 'border-slate-200 bg-white opacity-70 text-slate-600'
-                              : 'border-slate-200 bg-white text-slate-800'
-                          }`}
-                        >
-                          <span
-                            className={`flex-shrink-0 w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-xl border-2 font-black text-sm md:text-base mr-3.5 shadow-2xs ${
-                              highlightAsCorrect
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                : 'bg-slate-100 text-slate-700 border-slate-300'
-                            }`}
-                          >
-                            {highlightAsCorrect ? '✓' : opt.label}
-                          </span>
-                          <div className="flex-grow flex items-center justify-between gap-2">
-                            <span className="leading-relaxed pt-0.5">{opt.text}</span>
-                            {highlightAsCorrect && (
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0">
-                                CORRECT ANSWER ✓
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
                 </div>
-              )}
-
-              {/* 5-Team Answer Adjudication Rows */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">
-                  {isResultsRevealed ? 'Team Outcomes & Score Updates:' : 'Select Option Chosen by Each Team:'}
-                </h3>
 
                 <div className="space-y-2">
                   {teams.map((team) => {
@@ -967,8 +1110,6 @@ export const Round2Dashboard: React.FC = () => {
                     const rowBgStyle = isResultsRevealed
                       ? team.isCorrect
                         ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
-                        : team.chosenOption === 'PASS'
-                        ? 'bg-amber-50/50 border-amber-300 shadow-2xs'
                         : 'bg-rose-50/70 border-rose-300 shadow-2xs'
                       : 'bg-white border-slate-200 shadow-2xs'
 
@@ -1009,7 +1150,7 @@ export const Round2Dashboard: React.FC = () => {
                           </div>
                         </div>
 
-                        {/* Middle: Option Selector Buttons (A, B, C, D, PASS) */}
+                        {/* Middle: Option Selector Buttons (A, B, C, D) */}
                         <div className="flex items-center gap-1.5">
                           {(['A', 'B', 'C', 'D'] as OptionLetter[]).map((letter) => {
                             const isChosen = team.chosenOption === letter
@@ -1018,10 +1159,10 @@ export const Round2Dashboard: React.FC = () => {
                             if (isResultsRevealed) {
                               if (isChosen) {
                                 btnStyle = team.isCorrect
-                                  ? 'bg-emerald-600 border-emerald-700 text-white font-black shadow-xs ring-2 ring-emerald-400'
-                                  : 'bg-rose-600 border-rose-700 text-white font-black shadow-xs ring-2 ring-rose-400'
+                                  ? 'bg-emerald-600 border-emerald-700 text-white font-black shadow-md ring-4 ring-emerald-300 scale-105'
+                                  : 'bg-red-600 border-red-700 text-white font-black shadow-md ring-4 ring-red-300 scale-105'
                               } else {
-                                btnStyle = 'bg-slate-50 border-slate-200 text-slate-400 opacity-50'
+                                btnStyle = 'bg-slate-50 border-slate-200 text-slate-400 opacity-40'
                               }
                             } else if (isChosen) {
                               btnStyle = 'bg-indigo-600 border-indigo-700 text-white shadow-xs'
@@ -1033,29 +1174,17 @@ export const Round2Dashboard: React.FC = () => {
                                 type="button"
                                 disabled={isResultsRevealed}
                                 onClick={() => setTeamChosenOption(team.id, letter)}
-                                className={`w-10 h-9 rounded-lg font-black text-xs transition-all border cursor-pointer active:scale-95 ${btnStyle}`}
+                                className={`min-w-10 px-2 h-9 rounded-lg font-black text-xs transition-all border cursor-pointer active:scale-95 flex items-center justify-center gap-0.5 ${btnStyle}`}
                               >
-                                {letter}
+                                <span>{letter}</span>
+                                {isResultsRevealed && isChosen && (
+                                  <span className="text-[11px] leading-none">
+                                    {team.isCorrect ? '✓' : '✕'}
+                                  </span>
+                                )}
                               </button>
                             )
                           })}
-
-                          <button
-                            type="button"
-                            disabled={isResultsRevealed}
-                            onClick={() => setTeamChosenOption(team.id, 'PASS')}
-                            className={`px-2.5 h-9 rounded-lg font-bold text-xs transition-all border cursor-pointer active:scale-95 ${
-                              isResultsRevealed
-                                ? team.chosenOption === 'PASS'
-                                  ? 'bg-amber-100 border-amber-400 text-amber-800 font-black'
-                                  : 'bg-slate-50 border-slate-200 text-slate-400 opacity-50'
-                                : team.chosenOption === 'PASS'
-                                ? 'bg-rose-100 border-rose-400 text-rose-800 font-bold'
-                                : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-500'
-                            }`}
-                          >
-                            Pass
-                          </button>
                         </div>
 
                         {/* Right: Outcome Status */}
@@ -1064,10 +1193,6 @@ export const Round2Dashboard: React.FC = () => {
                             {team.isCorrect ? (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
                                 <span>✓</span> Correct (+{team.currentBid} pts)
-                              </span>
-                            ) : team.chosenOption === 'PASS' ? (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs">
-                                <span>↷</span> Pass (-{team.currentBid} pts)
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
@@ -1092,17 +1217,18 @@ export const Round2Dashboard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Action Buttons: Submit / Leaderboard / Next Question */}
+              {/* Action Buttons: Lock Answers / Leaderboard / Next Question */}
               {!isResultsRevealed ? (
                 <div className="pt-3 flex items-center justify-end border-t border-slate-200">
                   <button
                     type="button"
-                    onClick={revealAnswersAndCalculateScores}
+                    onClick={handleLockAnswers}
                     disabled={!allAnswersSelected}
-                    className="px-7 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto active:scale-95 hover:scale-[1.01]"
+                    aria-label="Lock Answers & Check Results"
+                    className="px-8 py-3.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto active:scale-95 hover:scale-[1.01]"
                   >
-                    <span>⚡</span>
-                    <span>Submit & Reveal Answers</span>
+                    <span>🔒</span>
+                    <span>Lock Answers & Check Results</span>
                   </button>
                 </div>
               ) : (
@@ -1146,7 +1272,7 @@ export const Round2Dashboard: React.FC = () => {
 
         {/* ─── PHASE 4: LEADERBOARD SCREEN ───────────────────────────────────── */}
         {phase === 'LEADERBOARD' && (
-          <div className="space-y-4">
+          <div className={isFullScreen ? 'space-y-4 max-w-5xl mx-auto w-full py-2' : 'space-y-4'}>
             {/* Header */}
             <div className="text-center space-y-1 py-1">
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black uppercase tracking-wider">
@@ -1158,7 +1284,11 @@ export const Round2Dashboard: React.FC = () => {
             </div>
 
             {/* Ranked Rows (Matches Round 1 TeamGrid Clean Style) */}
-            <div className="space-y-2.5 max-w-4xl mx-auto w-full">
+            <div
+              className={
+                isFullScreen ? 'space-y-3 max-w-5xl mx-auto w-full' : 'space-y-2.5 max-w-4xl mx-auto w-full'
+              }
+            >
               {sortedTeams.map((team, idx) => {
                 const isFirst = idx === 0
                 const isSecond = idx === 1
@@ -1207,13 +1337,6 @@ export const Round2Dashboard: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-500 font-medium">
-                          Option: <strong>{team.chosenOption ?? 'None'}</strong> • {team.isCorrect ? (
-                            <span className="text-emerald-700 font-bold">✓ Correct</span>
-                          ) : (
-                            <span className="text-red-600 font-bold">✕ Wrong</span>
-                          )}
-                        </div>
                       </div>
                     </div>
 
@@ -1243,24 +1366,6 @@ export const Round2Dashboard: React.FC = () => {
               })}
             </div>
 
-            {/* Question Recap */}
-            {currentQuestion && (
-              <div className="max-w-4xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-1.5 shadow-2xs">
-                <div className="flex items-center justify-between text-slate-500 font-bold">
-                  <span>Question #{roundNumber} Recap</span>
-                  <span className="text-emerald-700 font-black">
-                    Correct Key: {currentQuestion.correctOption}
-                  </span>
-                </div>
-                <p className="text-slate-800 font-medium">{currentQuestion.questionText}</p>
-                {currentQuestion.explanation && (
-                  <p className="text-slate-500 italic pt-1 border-t border-slate-100">
-                    💡 {currentQuestion.explanation}
-                  </p>
-                )}
-              </div>
-            )}
-
             {/* Bottom Actions: Next Question */}
             <div className="max-w-4xl mx-auto w-full pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
               <button
@@ -1284,6 +1389,27 @@ export const Round2Dashboard: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* ─── 2-second Blinking TIME'S UP Alert before moving to Answer Entry ─── */}
+      {timeUpCountdown !== null && (
+        <div
+          role="alert"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-in fade-in duration-200 cursor-pointer"
+          onClick={() => {
+            setTimeUpCountdown(null)
+            skipToAnswerEntry()
+          }}
+        >
+          <div className="bg-red-600 text-white rounded-2xl p-6 md:p-8 max-w-md mx-4 text-center shadow-2xl border-4 border-red-400 space-y-3 animate-in zoom-in-95 duration-150">
+            <div className="text-4xl md:text-5xl select-none">⏰</div>
+            <h3 className="text-2xl md:text-3xl font-black tracking-tight">TIME&apos;S UP!</h3>
+            <p className="text-sm md:text-base font-bold text-red-100">
+              Moving to Answer Entry in{' '}
+              <span className="text-yellow-300 text-lg md:text-xl font-black">{timeUpCountdown}s</span>...
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* ─── History Modal ─────────────────────────────────────────────────── */}
       {showHistoryModal && (

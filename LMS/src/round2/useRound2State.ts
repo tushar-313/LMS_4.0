@@ -16,7 +16,13 @@ import type {
   Round2HistoryEntry,
   Round2TeamResult,
 } from './types'
-import { loadBundledQuestionBank } from '../questions/bundled-question-bank'
+import {
+  loadUnifiedQuestionBank,
+  getAllUsedQuestionIds,
+  recordRound2UsedQuestionIds,
+  syncRound1StateToSharedTracker,
+} from '../questions/cross-round-tracker'
+import { loadActiveGame } from '../persistence/indexed-db'
 import type { ParsedQuestion } from '../questions/csv-parser'
 
 const STORAGE_KEY = 'lms4_round2_state'
@@ -37,16 +43,23 @@ export function createInitialTeams(): Round2Team[] {
     if (rawR1) {
       const parsed = JSON.parse(rawR1)
       if (Array.isArray(parsed) && parsed.length >= 5) {
-        return parsed.slice(0, 5).map((t, idx) => ({
-          id: t.id || `r2_team_${idx + 1}`,
-          name: t.name || defaultNames[idx]!,
-          score: 1000,
-          currentBid: 0,
-          chosenOption: null,
-          isCorrect: null,
-          lastDelta: null,
-          color: TEAM_COLORS[idx % TEAM_COLORS.length]!,
-        }))
+        return parsed.slice(0, 5).map((t, idx) => {
+          const tName = t.name || defaultNames[idx]!
+          const members = Array.isArray(t.members) && t.members.length > 0
+            ? t.members.slice(0, 4)
+            : [`${tName} - Member 1`, `${tName} - Member 2`, `${tName} - Member 3`, `${tName} - Member 4`]
+          return {
+            id: t.id || `r2_team_${idx + 1}`,
+            name: tName,
+            members,
+            score: 1000,
+            currentBid: 0,
+            chosenOption: null,
+            isCorrect: null,
+            lastDelta: null,
+            color: TEAM_COLORS[idx % TEAM_COLORS.length]!,
+          }
+        })
       }
     }
   } catch {
@@ -56,6 +69,7 @@ export function createInitialTeams(): Round2Team[] {
   return defaultNames.map((name, idx) => ({
     id: `r2_team_${idx + 1}`,
     name,
+    members: [`${name} - Member 1`, `${name} - Member 2`, `${name} - Member 3`, `${name} - Member 4`],
     score: 1000,
     currentBid: 0,
     chosenOption: null,
@@ -102,8 +116,11 @@ export function pickNextQuestion(
   domain: string = 'all',
   difficulty: string = 'all',
 ): Round2Question | null {
-  const bank = loadBundledQuestionBank()
-  let pool = bank.questions.filter((q) => !usedIds.includes(q.id))
+  const bank = loadUnifiedQuestionBank()
+  const crossUsed = getAllUsedQuestionIds()
+  const allUsed = new Set<string>([...usedIds, ...crossUsed])
+
+  let pool = bank.questions.filter((q) => !allUsed.has(q.id))
 
   if (domain !== 'all') {
     const filtered = pool.filter((q) => q.domain === domain)
@@ -114,9 +131,15 @@ export function pickNextQuestion(
     if (filtered.length > 0) pool = filtered
   }
 
+  // Fallback: If no unused questions in filtered domain/difficulty, check any unused in the bank
   if (pool.length === 0) {
-    // Fallback: reset pool if all used
-    pool = bank.questions
+    const anyUnused = bank.questions.filter((q) => !allUsed.has(q.id))
+    if (anyUnused.length > 0) {
+      pool = anyUnused
+    } else {
+      // True exhaustion: only reset as last resort if all questions across bank were exhausted
+      pool = bank.questions
+    }
   }
 
   if (pool.length === 0) return null
@@ -141,10 +164,14 @@ export function useRound2State() {
     }
 
     const teams = createInitialTeams()
-    const firstQ = pickNextQuestion([])
+    const allUsed = getAllUsedQuestionIds()
+    const firstQ = pickNextQuestion(allUsed)
+    if (firstQ) {
+      recordRound2UsedQuestionIds([firstQ.id])
+    }
     return {
       roundNumber: 1,
-      phase: 'QUESTION_READING_TIMER',
+      phase: 'ENTER_BIDS',
       questionRevealed: false,
       teams,
       currentQuestion: firstQ,
@@ -158,24 +185,59 @@ export function useRound2State() {
     }
   })
 
+  // Check IndexedDB on mount to ensure any Round 1 questions in persistence are imported
+  useEffect(() => {
+    let active = true
+    loadActiveGame()
+      .then((res) => {
+        if (!active || !res.success || !res.record?.state) return
+        const r1Used = syncRound1StateToSharedTracker(res.record.state)
+        setState((prev) => {
+          if (prev.currentQuestion && r1Used.includes(prev.currentQuestion.id)) {
+            const nextQ = pickNextQuestion(
+              prev.usedQuestionIds,
+              prev.selectedDomain,
+              prev.selectedDifficulty,
+            )
+            if (nextQ) {
+              recordRound2UsedQuestionIds([nextQ.id])
+              return {
+                ...prev,
+                currentQuestion: nextQ,
+                usedQuestionIds: [...prev.usedQuestionIds, nextQ.id],
+              }
+            }
+          }
+          return prev
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  // Save to localStorage on state change
+  // Save to localStorage on state change with debounce to eliminate typing lag
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-    } catch (e) {
-      console.warn('Failed to save Round 2 state:', e)
-    }
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      } catch (e) {
+        console.warn('Failed to save Round 2 state:', e)
+      }
+    }, 200)
+    return () => clearTimeout(timer)
   }, [state])
 
   // Timer interval handling
   useEffect(() => {
     const isTimerActivePhase =
-      state.phase === 'QUESTION_READING_TIMER' ||
-      state.phase === 'QUESTION_BIDDING' ||
+      state.phase === 'QUESTION_ACTIVE' ||
       state.phase === 'SOLVING_TIMER' ||
-      state.phase === 'TIMER_RUNNING'
+      state.phase === 'TIMER_RUNNING' ||
+      state.phase === 'QUESTION_READING_TIMER'
 
     if (state.timerStatus === 'running' && isTimerActivePhase) {
       timerRef.current = setInterval(() => {
@@ -183,22 +245,11 @@ export function useRound2State() {
           if (prev.timerRemainingSeconds <= 1) {
             if (timerRef.current) clearInterval(timerRef.current)
 
-            // If question reading timer expires -> Advance to ENTER_BIDS
-            if (prev.phase === 'QUESTION_READING_TIMER' || prev.phase === 'QUESTION_BIDDING') {
-              return {
-                ...prev,
-                timerRemainingSeconds: 0,
-                timerStatus: 'idle',
-                phase: 'ENTER_BIDS',
-              }
-            }
-
-            // If solving timer expires -> Advance to ANSWER_ENTRY
+            // When timer hits 0, mark expired so the 2-second Time's Up popup triggers
             return {
               ...prev,
               timerRemainingSeconds: 0,
               timerStatus: 'expired',
-              phase: 'ANSWER_ENTRY',
             }
           }
           return {
@@ -238,6 +289,34 @@ export function useRound2State() {
     }))
   }, [])
 
+  const setTeamMemberName = useCallback((teamId: string, memberIndex: number, memberName: string) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        const currentMembers = t.members && t.members.length > 0
+          ? [...t.members]
+          : [`${t.name} - Member 1`, `${t.name} - Member 2`, `${t.name} - Member 3`, `${t.name} - Member 4`]
+        currentMembers[memberIndex] = memberName
+        return { ...t, members: currentMembers }
+      }),
+    }))
+  }, [])
+
+  const setTeamRoster = useCallback((teamId: string, teamName: string, members: string[]) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => (t.id === teamId ? { ...t, name: teamName, members } : t)),
+    }))
+  }, [])
+
+  const setAllTeams = useCallback((teams: Round2Team[]) => {
+    setState((prev) => ({
+      ...prev,
+      teams,
+    }))
+  }, [])
+
   const setTimerDuration = useCallback((seconds: number) => {
     setState((prev) => ({
       ...prev,
@@ -258,7 +337,7 @@ export function useRound2State() {
     setState((prev) => ({
       ...prev,
       questionRevealed: true,
-      phase: 'QUESTION_READING_TIMER',
+      phase: 'QUESTION_ACTIVE',
       timerRemainingSeconds: prev.timerTotalSeconds,
       timerStatus: 'running',
     }))
@@ -269,6 +348,7 @@ export function useRound2State() {
     setState((prev) => ({
       ...prev,
       questionRevealed: false,
+      phase: 'ENTER_BIDS',
       timerStatus: 'idle',
       timerRemainingSeconds: prev.timerTotalSeconds,
     }))
@@ -286,7 +366,8 @@ export function useRound2State() {
   const startSolvingTimer = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      phase: 'SOLVING_TIMER',
+      questionRevealed: true,
+      phase: 'QUESTION_ACTIVE',
       timerRemainingSeconds: prev.timerTotalSeconds,
       timerStatus: 'running',
     }))
@@ -393,6 +474,9 @@ export function useRound2State() {
         prev.selectedDomain,
         prev.selectedDifficulty,
       )
+      if (nextQ) {
+        recordRound2UsedQuestionIds([nextQ.id])
+      }
 
       const resetTeams = prev.teams.map((t) => ({
         ...t,
@@ -404,7 +488,7 @@ export function useRound2State() {
       return {
         ...prev,
         roundNumber: prev.roundNumber + 1,
-        phase: 'QUESTION_READING_TIMER',
+        phase: 'ENTER_BIDS',
         questionRevealed: false,
         teams: resetTeams,
         currentQuestion: nextQ,
@@ -418,6 +502,9 @@ export function useRound2State() {
   const changeQuestionFilter = useCallback((domain: string, difficulty: string) => {
     setState((prev) => {
       const nextQ = pickNextQuestion(prev.usedQuestionIds, domain, difficulty)
+      if (nextQ) {
+        recordRound2UsedQuestionIds([nextQ.id])
+      }
       return {
         ...prev,
         selectedDomain: domain,
@@ -435,6 +522,9 @@ export function useRound2State() {
         prev.selectedDomain,
         prev.selectedDifficulty,
       )
+      if (nextQ) {
+        recordRound2UsedQuestionIds([nextQ.id])
+      }
       return {
         ...prev,
         currentQuestion: nextQ ?? prev.currentQuestion,
@@ -445,10 +535,14 @@ export function useRound2State() {
 
   const resetRound2 = useCallback(() => {
     const teams = createInitialTeams()
-    const firstQ = pickNextQuestion([])
+    const allUsed = getAllUsedQuestionIds()
+    const firstQ = pickNextQuestion(allUsed)
+    if (firstQ) {
+      recordRound2UsedQuestionIds([firstQ.id])
+    }
     const fresh: Round2State = {
       roundNumber: 1,
-      phase: 'QUESTION_READING_TIMER',
+      phase: 'ENTER_BIDS',
       questionRevealed: false,
       teams,
       currentQuestion: firstQ,
@@ -476,6 +570,9 @@ export function useRound2State() {
     startSolvingTimer,
     setTeamBid,
     setTeamName,
+    setTeamMemberName,
+    setTeamRoster,
+    setAllTeams,
     setTimerDuration,
     addTimerSeconds,
     startTimer,

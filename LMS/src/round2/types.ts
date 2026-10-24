@@ -35,6 +35,7 @@ export type ChosenOption = OptionLetter | 'PASS' | null
 export interface Round2Team {
   readonly id: string
   readonly name: string
+  readonly members?: readonly string[]
   readonly score: number
   readonly currentBid: number
   readonly chosenOption: ChosenOption
@@ -44,13 +45,15 @@ export interface Round2Team {
 }
 
 export type Round2Phase =
-  | 'QUESTION_READING_TIMER' // 1. Question displayed with timer (teams see question, no options)
-  | 'ENTER_BIDS'             // 2. Screen opens for host to enter points bid by each team
-  | 'SOLVING_TIMER'          // 3. Options A, B, C, D revealed with 2nd solving timer
-  | 'ANSWER_ENTRY'           // 4. Time up; host inputs option chosen by each team
-  | 'LEADERBOARD'            // 5. Scores calculated; live leaderboard displayed
-  | 'QUESTION_BIDDING'       // Compatibility alias for QUESTION_READING_TIMER
-  | 'TIMER_RUNNING'          // Compatibility alias for SOLVING_TIMER
+  | 'ENTER_BIDS'             // 1. Before question: teams place bids without seeing question
+  | 'QUESTION_ACTIVE'        // 2. Question displayed WITH options A, B, C, D and timer (as in Round 1)
+  | 'ANSWER_ENTRY'           // 3. Time up: host selects options chosen by each team and locks answers
+  | 'LEADERBOARD'            // 4. Scores updated; live leaderboard displayed
+  // Compatibility aliases
+  | 'QUESTION_READING_TIMER'
+  | 'SOLVING_TIMER'
+  | 'QUESTION_BIDDING'
+  | 'TIMER_RUNNING'
 
 export interface Round2TeamResult {
   readonly teamId: string

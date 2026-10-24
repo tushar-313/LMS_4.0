@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { Round2Dashboard } from '../Round2Dashboard'
 import { createInitialTeams, pickNextQuestion } from '../useRound2State'
+import { timerAudio } from '../../dashboard/timer-audio'
 
 describe('Round 2 Bidding & Points Arena', () => {
   beforeEach(() => {
@@ -28,7 +29,7 @@ describe('Round 2 Bidding & Points Arena', () => {
     })
   })
 
-  it('2. Question text is displayed with reading timer, then opens to enter bids, then reveals options with solving timer', () => {
+  it('2. Bidding is done before displaying question, then host displays question with options as in round 1 with timer', () => {
     const q = pickNextQuestion([])
     expect(q).not.toBeNull()
     expect(q?.options).toHaveLength(4)
@@ -40,47 +41,37 @@ describe('Round 2 Bidding & Points Arena', () => {
     expect(screen.getByText(/Round 2: Bidding Arena/i)).toBeInTheDocument()
     expect(screen.getAllByText(/Question #1/i).length).toBeGreaterThan(0)
 
-    // Question is initially hidden before host action
-    const displayBtn = screen.getByRole('button', { name: /display question/i })
-    expect(displayBtn).toBeInTheDocument()
+    // Step 1: Bidding is active before displaying question (question text & options are hidden)
+    expect(screen.getByText(/Bidding Phase \(Confidential \/ Hidden\)/i)).toBeInTheDocument()
+    expect(screen.queryByText('30s')).not.toBeInTheDocument()
 
-    // Host clicks Display Question & Start Timer
+    // Step 2: Host clicks Display Question & Start Timer
+    const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
+    expect(displayBtn).toBeInTheDocument()
     fireEvent.click(displayBtn)
 
-    // Step 1: Question Reading Timer is running
-    expect(screen.getByText(/Reading & Discussion Timer/i)).toBeInTheDocument()
-    expect(screen.getByText(/seconds remaining/i)).toBeInTheDocument()
-    // Options are NOT displayed yet during reading
-    expect(screen.queryByText(/\[A\]/i)).not.toBeInTheDocument()
+    // Step 3: Question is revealed WITH options A, B, C, D and Timer (Round 1 style, without SOLVING TIME or seconds remaining)
+    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.queryByText(/SOLVING TIME/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/seconds remaining/i)).not.toBeInTheDocument()
+    expect(screen.getAllByText('A').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('B').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('C').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('D').length).toBeGreaterThan(0)
 
-    // Step 2: Proceed to Enter Bids
-    const enterBidsBtn = screen.getByRole('button', { name: /enter bids now/i })
-    fireEvent.click(enterBidsBtn)
-    expect(screen.getByText(/Enter Points Bid by Each Team/i)).toBeInTheDocument()
-
-    // Step 3: Host starts Solving Timer -> Now options are revealed!
-    const startSolvingBtn = screen.getByRole('button', { name: /start solving timer/i })
-    fireEvent.click(startSolvingBtn)
-
-    expect(screen.getByText(/seconds remaining/i)).toBeInTheDocument()
-    expect(screen.getByText('A')).toBeInTheDocument()
-    expect(screen.getByText('B')).toBeInTheDocument()
-    expect(screen.getByText('C')).toBeInTheDocument()
-    expect(screen.getByText('D')).toBeInTheDocument()
+    // Step 4: Advance to Answer Entry
+    const skipBtn = screen.getByRole('button', { name: /time up \/ enter answers now/i })
+    fireEvent.click(skipBtn)
+    expect(screen.getByText(/Select Option Chosen by Each Team/i)).toBeInTheDocument()
   })
 
-  it('3. Full Game Loop: Display Question with Timer -> Screen Opens to Enter Bids -> Solving Timer (Options Revealed) -> Enter Options -> Submit & Update Scores -> Leaderboard -> Continue', () => {
+  it('3. Full Game Loop: Bid before question -> Display Question with Options & Timer -> Time Up -> Choose Options -> Lock Answers (Green for Correct, Red for Wrong, +/- Points) -> Leaderboard -> Continue', () => {
     render(<Round2Dashboard />)
 
-    // Step 1: Display Question with reading timer
-    const displayBtn = screen.getByRole('button', { name: /display question/i })
-    fireEvent.click(displayBtn)
+    // Step 1: Bidding phase before displaying question
+    expect(screen.getByText(/Bidding Phase/i)).toBeInTheDocument()
 
-    // Move to Enter Bids screen
-    const enterBidsBtn = screen.getByRole('button', { name: /enter bids now/i })
-    fireEvent.click(enterBidsBtn)
-
-    // Step 2: Enter bids for teams using preset buttons
+    // Enter bids for teams using preset buttons
     const plus100Btns = screen.getAllByRole('button', { name: /\+100/i })
     expect(plus100Btns.length).toBe(5)
 
@@ -91,19 +82,23 @@ describe('Round 2 Bidding & Points Arena', () => {
     // Team 2 bids 100
     fireEvent.click(plus100Btns[1]!)
 
-    // Step 3: Start Solving Timer (Options Revealed)
-    const startSolvingBtn = screen.getByRole('button', { name: /start solving timer/i })
-    fireEvent.click(startSolvingBtn)
+    // Step 2: Host clicks Display Question & Start Timer (Options A, B, C, D displayed)
+    const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
+    fireEvent.click(displayBtn)
 
-    // Phase is now SOLVING_TIMER
-    expect(screen.getByText(/seconds remaining/i)).toBeInTheDocument()
+    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.queryByText(/SOLVING TIME/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/seconds remaining/i)).not.toBeInTheDocument()
+    expect(screen.getByText('A')).toBeInTheDocument()
+    expect(screen.getByText('B')).toBeInTheDocument()
+    expect(screen.getByText('C')).toBeInTheDocument()
+    expect(screen.getByText('D')).toBeInTheDocument()
 
-    // Advance timer or skip to answer entry
+    // Step 3: Advance to Answer Entry when time is up
     const skipBtn = screen.getByRole('button', { name: /time up \/ enter answers now/i })
     fireEvent.click(skipBtn)
 
-    // Step 4: Phase is now ANSWER_ENTRY
-    expect(screen.getByText(/Step 2: Enter Option Chosen by Each Team/i)).toBeInTheDocument()
+    expect(screen.getByText(/Select Option Chosen by Each Team/i)).toBeInTheDocument()
 
     // Reveal correct key to know what to pick for testing
     const revealBtn = screen.getByRole('button', { name: /reveal correct key/i })
@@ -129,19 +124,18 @@ describe('Round 2 Bidding & Points Arena', () => {
     // Verify that during selection, outcome (correct/wrong delta) is NOT revealed prematurely
     expect(screen.queryByText(/\+200 pts/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/-100 pts/i)).not.toBeInTheDocument()
-    // It shows neutral recorded confirmation instead
     expect(screen.getAllByText(/Recorded:/i)).toHaveLength(5)
 
-    // Step 5: Submit & Reveal Answers right on this screen
-    const submitBtn = screen.getByRole('button', { name: /submit & reveal answers/i })
-    fireEvent.click(submitBtn)
+    // Step 4: Lock Answers & Check Results
+    const lockBtn = screen.getByRole('button', { name: /lock answers & check results/i })
+    fireEvent.click(lockBtn)
 
-    // Verify answers & score changes are revealed inline on this screen!
+    // Verify answers & score changes are revealed: correct highlights green (+200), wrong highlights red (-100)
     expect(screen.getAllByText(/\+200 pts/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/-100 pts/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/CORRECT ANSWER/i).length).toBeGreaterThan(0)
 
-    // Host then clicks View Leaderboard
+    // Step 5: Host clicks View Leaderboard
     const leaderboardBtn = screen.getByRole('button', { name: /view leaderboard/i })
     fireEvent.click(leaderboardBtn)
 
@@ -154,11 +148,12 @@ describe('Round 2 Bidding & Points Arena', () => {
     expect(screen.getByText('900')).toBeInTheDocument()
 
     // Step 6: Continue to Next Question
-    const nextQBtn = screen.getByRole('button', { name: /next question \(question #2\)/i })
+    const nextQBtn = screen.getByRole('button', { name: /next question/i })
     fireEvent.click(nextQBtn)
 
-    // Verify it moved to Question #2 with updated scores carried over!
+    // Verify it moved to Question #2 with updated scores carried over and starts back at Bidding!
     expect(screen.getAllByText(/Question #2/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Bidding Phase/i)).toBeInTheDocument()
     expect(screen.getByText(/1,200/i)).toBeInTheDocument()
     expect(screen.getByText(/900/i)).toBeInTheDocument()
   })
@@ -166,14 +161,7 @@ describe('Round 2 Bidding & Points Arena', () => {
   it('4. Reset Round 2 resets all 5 teams back to 1,000 points and round #1', () => {
     render(<Round2Dashboard />)
 
-    // Click Display Question then enter bids
-    const displayBtn = screen.getByRole('button', { name: /display question/i })
-    fireEvent.click(displayBtn)
-
-    const enterBidsBtn = screen.getByRole('button', { name: /enter bids now/i })
-    fireEvent.click(enterBidsBtn)
-
-    // Bid 500 for Team 1
+    // Bid 500 for Team 1 on the initial bidding screen
     const plus500Btns = screen.getAllByRole('button', { name: /\+500/i })
     fireEvent.click(plus500Btns[0]!)
 
@@ -227,5 +215,109 @@ describe('Round 2 Bidding & Points Arena', () => {
     fireEvent.click(exitFsBtn)
 
     expect(screen.getByRole('button', { name: /full screen/i })).toBeInTheDocument()
+  })
+
+  it('7. Automatically collapses control strip when clicking outside', () => {
+    render(<Round2Dashboard />)
+
+    // Expand controls
+    const expandBtn = screen.getByRole('button', { name: /expand controls/i })
+    fireEvent.click(expandBtn)
+
+    // Control strip is expanded
+    expect(screen.getByRole('button', { name: /collapse controls/i })).toBeInTheDocument()
+
+    // Clicking anywhere outside the control strip
+    act(() => {
+      fireEvent.mouseDown(document.body)
+    })
+
+    // Control strip is automatically collapsed
+    expect(screen.getByRole('button', { name: /expand controls/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /collapse controls/i })).not.toBeInTheDocument()
+  })
+
+  it('8. Allows entering team name and all 4 member names before starting Round 2, which are displayed and used during play', () => {
+    render(<Round2Dashboard />)
+
+    // Open roster editor before starting
+    const editRosterBtn = screen.getByRole('button', { name: /edit team names & member rosters/i })
+    fireEvent.click(editRosterBtn)
+
+    // Verify roster drawer opens
+    expect(screen.getByText(/Configure 5 Team Names & Member Rosters/i)).toBeInTheDocument()
+
+    // Edit Team 1 name and its 4 members
+    const team1Input = screen.getByLabelText(/team 1 name/i)
+    fireEvent.change(team1Input, { target: { value: 'CyberKnights' } })
+
+    const m1Input = screen.getByLabelText(/team 1 member 1/i)
+    fireEvent.change(m1Input, { target: { value: 'Alice' } })
+
+    const m2Input = screen.getByLabelText(/team 1 member 2/i)
+    fireEvent.change(m2Input, { target: { value: 'Bob' } })
+
+    const m3Input = screen.getByLabelText(/team 1 member 3/i)
+    fireEvent.change(m3Input, { target: { value: 'Charlie' } })
+
+    const m4Input = screen.getByLabelText(/team 1 member 4/i)
+    fireEvent.change(m4Input, { target: { value: 'Diana' } })
+
+    // Close roster editor
+    const doneBtn = screen.getByRole('button', { name: /done/i })
+    fireEvent.click(doneBtn)
+
+    // Verify CyberKnights appears on the bidding card (members removed from bidding card per requirements)
+    expect(screen.getByText('CyberKnights')).toBeInTheDocument()
+
+    // Host displays question & starts timer
+    const displayBtn = screen.getByRole('button', { name: /display question/i })
+    fireEvent.click(displayBtn)
+
+    // Verify CyberKnights and its members appear in the locked bids strip during question solving
+    expect(screen.getByText('CyberKnights')).toBeInTheDocument()
+    expect(screen.getByText(/Alice, Bob, Charlie, Diana/i)).toBeInTheDocument()
+  })
+
+  it('9. Sound effects and 2-second Time is up popup trigger when timer expires in Round 2', () => {
+    const tickSpy = vi.spyOn(timerAudio, 'tick')
+    const buzzerSpy = vi.spyOn(timerAudio, 'playTimeUpBuzzer')
+
+    render(<Round2Dashboard />)
+
+    // Host clicks Display Question & Start Timer
+    const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
+    fireEvent.click(displayBtn)
+
+    // Advance timer by 26s (from 30s to 4s)
+    act(() => {
+      vi.advanceTimersByTime(26000)
+    })
+
+    // Verify audio countdown tick was triggered for final seconds
+    expect(tickSpy).toHaveBeenCalled()
+
+    // Advance timer to 0s
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+
+    // Buzzer should be sounded and popup displayed
+    expect(buzzerSpy).toHaveBeenCalled()
+
+    // Advance countdown: 2s -> 1s -> 0s -> transitions to Answer Entry
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+
+    // Popup closes and moves into Answer Entry
+    expect(screen.queryByText(/Moving to Answer Entry in/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Select Option Chosen by Each Team/i)).toBeInTheDocument()
   })
 })
