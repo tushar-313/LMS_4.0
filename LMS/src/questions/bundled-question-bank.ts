@@ -5,7 +5,7 @@
  * The CSV can be swapped with the final competition question bank without code changes to the dashboard.
  */
 
-import bundledCSV from '../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import bundledCSV from '../../LMS_4.0_Final_Question_Bank.csv?raw'
 import { parseQuestionCSV } from './csv-parser'
 import {
   createQuestionBankState,

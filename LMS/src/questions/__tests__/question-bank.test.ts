@@ -107,7 +107,7 @@ Q1,InvalidDomain,SuperHard,Q,A,B,C,D,A,Exp`
   it('successfully parses LMS_4.0_Combined_Question_Bank.csv (final competition bank)', () => {
     const res = parseQuestionCSV(combinedQuestionBankCSV)
     expect(res.success).toBe(true)
-    expect(res.validRows).toBe(390)
+    expect(res.validRows).toBe(470)
     expect(res.errors).toHaveLength(0)
 
     // Verify first and last question
@@ -116,13 +116,13 @@ Q1,InvalidDomain,SuperHard,Q,A,B,C,D,A,Exp`
     expect(res.questions[0]!.difficulty).toBe(QuestionDifficulty.Easy)
     expect(res.questions[0]!.correctAnswer).toBe('O(log n)')
 
-    expect(res.questions[389]!.name).toBe('390')
-    expect(res.questions[389]!.domain).toBe(QuestionDomain.Web3)
+    expect(res.questions[469]!.name).toBe('470')
+    expect(res.questions[469]!.domain).toBe(QuestionDomain.Cybersecurity)
   })
 
-  it('loads bundled question bank with all 390 final questions', () => {
+  it('loads bundled question bank with all 470 final questions', () => {
     const bank = loadBundledQuestionBank()
-    expect(getRemainingQuestionCount(bank)).toBe(390)
+    expect(getRemainingQuestionCount(bank)).toBe(470)
   })
 })
 
@@ -130,7 +130,7 @@ describe('Question Bank Manager', () => {
   it('selects uniformly across all unused questions without domain/difficulty filtering', () => {
     const parseRes = parseQuestionCSV(combinedQuestionBankCSV)
     const bank = loadQuestions(parseRes.questions)
-    expect(getRemainingQuestionCount(bank)).toBe(390)
+    expect(getRemainingQuestionCount(bank)).toBe(470)
 
     // Using controlled random sources
     const pickFirst = selectRandomQuestion(bank, () => 0)
@@ -142,7 +142,14 @@ describe('Question Bank Manager', () => {
     const pickLast = selectRandomQuestion(bank, () => 0.999)
     expect(pickLast.success).toBe(true)
     if (pickLast.success) {
-      expect(pickLast.question.name).toBe('390')
+      expect(pickLast.question.name).toBe('470')
+    }
+
+    // Filter by cbs / cybersecurity domain
+    const pickCyber = selectRandomQuestion(bank, { domain: 'cbs' })
+    expect(pickCyber.success).toBe(true)
+    if (pickCyber.success) {
+      expect(pickCyber.question.domain).toBe(QuestionDomain.Cybersecurity)
     }
   })
 
@@ -214,6 +221,6 @@ describe('Question Bank Manager', () => {
     const syncedBank = syncUsedQuestionsFromGameState(bank, dummyState)
     expect(syncedBank.usedQuestionIds).toContain(q1.id)
     expect(syncedBank.usedQuestionIds).toContain(q2.id)
-    expect(getRemainingQuestionCount(syncedBank)).toBe(388)
+    expect(getRemainingQuestionCount(syncedBank)).toBe(468)
   })
 })

@@ -31,24 +31,26 @@ export function getMemberDisplayName(memberName: string, teamName?: string): str
   return name.trim() || memberName
 }
 
-const WHEEL_COLORS = [
-  '#4F46E5', // Indigo
-  '#059669', // Emerald
-  '#D97706', // Amber
-  '#DC2626', // Red
-  '#7C3AED', // Violet
-  '#0284C7', // Sky Blue
-  '#DB2777', // Pink
-  '#0D9488', // Teal
+export const SLICE_GRADIENTS = [
+  { id: 'indigo', from: '#6366f1', to: '#3730a3', light: '#a5b4fc', text: '#ffffff' },
+  { id: 'emerald', from: '#10b981', to: '#064e3b', light: '#6ee7b7', text: '#ffffff' },
+  { id: 'amber', from: '#f59e0b', to: '#92400e', light: '#fde68a', text: '#ffffff' },
+  { id: 'crimson', from: '#ef4444', to: '#991b1b', light: '#fca5a5', text: '#ffffff' },
+  { id: 'violet', from: '#8b5cf6', to: '#5b21b6', light: '#c4b5fd', text: '#ffffff' },
+  { id: 'sky', from: '#0ea5e9', to: '#0369a1', light: '#7dd3fc', text: '#ffffff' },
+  { id: 'pink', from: '#ec4899', to: '#9d174d', light: '#fbcfe8', text: '#ffffff' },
+  { id: 'teal', from: '#14b8a6', to: '#115e59', light: '#5eead4', text: '#ffffff' },
 ]
 
-const CARNIVAL_BULBS = Array.from({ length: 24 }, (_, i) => {
-  const angle = (i * 360) / 24
+export const WHEEL_COLORS = SLICE_GRADIENTS.map((g) => g.from)
+
+export const CARNIVAL_BULBS = Array.from({ length: 28 }, (_, i) => {
+  const angle = (i * 360) / 28
   const rad = (angle * Math.PI) / 180
   return {
     id: i,
-    cx: Number((200 + 183 * Math.sin(rad)).toFixed(2)),
-    cy: Number((200 - 183 * Math.cos(rad)).toFixed(2)),
+    cx: Number((200 + 184 * Math.sin(rad)).toFixed(2)),
+    cy: Number((200 - 184 * Math.cos(rad)).toFixed(2)),
     phase: i % 4,
   }
 })
@@ -63,14 +65,58 @@ function playTickSound() {
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = 'triangle'
-    osc.frequency.setValueAtTime(800, ctx.currentTime)
-    osc.frequency.exponentialRampToValueAtTime(150, ctx.currentTime + 0.035)
-    gain.gain.setValueAtTime(0.18, ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035)
+    osc.frequency.setValueAtTime(850, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(160, ctx.currentTime + 0.032)
+    gain.gain.setValueAtTime(0.2, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.032)
     osc.connect(gain)
     gain.connect(ctx.destination)
     osc.start()
-    osc.stop(ctx.currentTime + 0.035)
+    osc.stop(ctx.currentTime + 0.032)
+  } catch {}
+}
+
+function playBoundaryTensionSound() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    ;[1100, 1350].forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.045)
+      gain.gain.setValueAtTime(0.14, ctx.currentTime + idx * 0.045)
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.045 + 0.04)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(ctx.currentTime + idx * 0.045)
+      osc.stop(ctx.currentTime + idx * 0.045 + 0.04)
+    })
+  } catch {}
+}
+
+function playSlippedSound() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'square'
+    osc.frequency.setValueAtTime(450, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(950, ctx.currentTime + 0.03)
+    osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.08)
+    gain.gain.setValueAtTime(0.22, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.08)
   } catch {}
 }
 
@@ -81,17 +127,17 @@ function playFinishSound() {
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!AudioCtx) return
     const ctx = new AudioCtx()
-    ;[523.25, 659.25, 783.99].forEach((freq, i) => {
+    ;[523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = 'sine'
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.09)
-      gain.gain.setValueAtTime(0.2, ctx.currentTime + i * 0.09)
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.09 + 0.45)
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.08)
+      gain.gain.setValueAtTime(0.22, ctx.currentTime + i * 0.08)
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.08 + 0.5)
       osc.connect(gain)
       gain.connect(ctx.destination)
-      osc.start(ctx.currentTime + i * 0.09)
-      osc.stop(ctx.currentTime + i * 0.09 + 0.45)
+      osc.start(ctx.currentTime + i * 0.08)
+      osc.stop(ctx.currentTime + i * 0.08 + 0.5)
     })
   } catch {}
 }
@@ -108,8 +154,8 @@ interface WheelSectionProps {
   isFullScreen?: boolean
   onToggleFullScreen?: (val: boolean) => void
   secondChanceUsed?: boolean
-  onConfirmElimination: (memberId: string) => void
-  onNoElimination: () => void
+  onConfirmElimination: (memberId: string) => void | Promise<any>
+  onNoElimination?: () => void
   onCompleteTurn: () => void
   onStartNextTurn?: () => void
   onSecondChance?: () => void
@@ -117,6 +163,7 @@ interface WheelSectionProps {
   activePassedQuestionIndex?: 1 | 2
   onProceedToSecondQuestion?: () => void
   defaultControlsExpanded?: boolean
+  defaultSuspenseMode?: 'auto' | 'always' | 'off'
   disabled?: boolean
 }
 
@@ -135,10 +182,14 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   activePassedQuestionIndex = 1,
   onProceedToSecondQuestion,
   defaultControlsExpanded,
+  defaultSuspenseMode,
   disabled,
 }) => {
   const [isControlsExpanded, setIsControlsExpanded] = useState<boolean>(defaultControlsExpanded ?? false)
+  const [suspenseMode] = useState<'auto' | 'always' | 'off'>(defaultSuspenseMode ?? 'auto')
   const [wheelRotation, setWheelRotation] = useState<number>(0)
+  const [transitionDuration, setTransitionDuration] = useState<string>('0ms')
+  const [transitionTiming, setTransitionTiming] = useState<string>('ease')
   const [isSpinning, setIsSpinning] = useState(false)
   const [selectedMember, setSelectedMember] = useState<Member | null>(null)
   const [spinError, setSpinError] = useState<string | null>(null)
@@ -250,19 +301,61 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     if (additional <= 0) {
       additional += 360
     }
-    // Spin 8 full revolutions (2880 deg) + additional degrees for 5 seconds
+    // Spin 8 full revolutions (2880 deg) + additional degrees
     const finalRotation = wheelRotation + 8 * 360 + additional
-    setWheelRotation(finalRotation)
 
-    // Trigger audio tick progression (fast -> slow -> more slow)
-    TICK_DELAYS.forEach((delay) => {
-      const t = setTimeout(() => {
-        playTickSound()
-      }, delay)
-      timeoutsRef.current.push(t)
-    })
+    // Determine whether this spin features boundary suspense
+    const willTease =
+      aliveMembers.length >= 2 &&
+      (suspenseMode === 'always' || (suspenseMode === 'auto' && Math.random() < 0.45))
 
-    // Land exactly at 5.0 seconds (5000ms)
+    if (willTease) {
+      // Land right on the boundary dividing line between previous slice and victim:
+      // Half slice angle before midAngle, plus tiny 0.5deg hover on the border
+      const boundaryRotation = finalRotation - 0.5 * sliceAngle + 0.5
+
+      // Phase 1: 0ms -> 4720ms: Smoothly decelerate until wheel is right on the boundary line
+      setTransitionDuration('4720ms')
+      setTransitionTiming('cubic-bezier(0.08, 0.9, 0.15, 1)')
+      setWheelRotation(boundaryRotation)
+
+      // Audio ticks leading up to the boundary
+      TICK_DELAYS.filter((d) => d <= 4300).forEach((delay) => {
+        const t = setTimeout(() => {
+          playTickSound()
+        }, delay)
+        timeoutsRef.current.push(t)
+      })
+
+      // Boundary tension sound as the wheel teeters on the boundary
+      const tensionTimer = setTimeout(() => {
+        playBoundaryTensionSound()
+      }, 4400)
+      timeoutsRef.current.push(tensionTimer)
+
+      // Phase 2: In the very last milliseconds (4720ms -> 5000ms), slips past boundary into member
+      const slipTimer = setTimeout(() => {
+        playSlippedSound()
+        setTransitionDuration('280ms')
+        setTransitionTiming('cubic-bezier(0.25, 1.25, 0.45, 1)')
+        setWheelRotation(finalRotation)
+      }, 4720)
+      timeoutsRef.current.push(slipTimer)
+    } else {
+      // Standard smooth deceleration over 5.0 seconds
+      setTransitionDuration('5000ms')
+      setTransitionTiming('cubic-bezier(0.12, 0.85, 0.18, 1)')
+      setWheelRotation(finalRotation)
+
+      TICK_DELAYS.forEach((delay) => {
+        const t = setTimeout(() => {
+          playTickSound()
+        }, delay)
+        timeoutsRef.current.push(t)
+      })
+    }
+
+    // Land exactly at 5.0 seconds (5000ms) in both modes
     const finishTimeout = setTimeout(() => {
       setIsSpinning(false)
       setSelectedMember(victim)
@@ -272,13 +365,23 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     timeoutsRef.current.push(finishTimeout)
   }
 
-  const handleConfirmElimination = () => {
+  const handleConfirmElimination = async () => {
     if (!selectedMember) return
+    const memberId = selectedMember.id
     timeoutsRef.current.forEach(clearTimeout)
     timeoutsRef.current = []
     clearPendingWheelResult(gameId, turnNumber)
-    onConfirmElimination(selectedMember.id)
     setSelectedMember(null)
+    await onConfirmElimination(memberId)
+
+    if (isPassedTurn && activePassedQuestionIndex === 1 && onProceedToSecondQuestion) {
+      onProceedToSecondQuestion()
+    } else if (onStartNextTurn) {
+      onStartNextTurn()
+    } else if (onCompleteTurn) {
+      setFullScreen(false)
+      onCompleteTurn()
+    }
   }
 
   const handleCancelPending = () => {
@@ -289,14 +392,24 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     setIsSpinning(false)
   }
 
-  const handleManualEliminate = () => {
+  const handleManualEliminate = async () => {
     if (!manualMemberId) return
     const member = activeTeam.members.find((m) => m.id === manualMemberId)
     if (!member) return
 
     clearPendingWheelResult(gameId, turnNumber)
-    onConfirmElimination(member.id)
+    const memberId = member.id
     setManualMemberId('')
+    await onConfirmElimination(memberId)
+
+    if (isPassedTurn && activePassedQuestionIndex === 1 && onProceedToSecondQuestion) {
+      onProceedToSecondQuestion()
+    } else if (onStartNextTurn) {
+      onStartNextTurn()
+    } else if (onCompleteTurn) {
+      setFullScreen(false)
+      onCompleteTurn()
+    }
   }
 
   const renderWheelSlices = () => {
@@ -306,9 +419,9 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
         <circle
           cx="200"
           cy="200"
-          r="175"
-          fill="#94a3b8"
-          stroke="#64748b"
+          r="165"
+          fill="#334155"
+          stroke="#0f172a"
           strokeWidth="4"
         />
       )
@@ -324,20 +437,20 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
             cx="200"
             cy="200"
             r="165"
-            fill={WHEEL_COLORS[0]}
+            fill="url(#sliceGrad-0)"
             stroke="#0f172a"
-            strokeWidth="3"
+            strokeWidth="3.5"
           />
           <text
             x="200"
             y="110"
             textAnchor="middle"
             fill="#ffffff"
-            fontSize="20"
+            fontSize="22"
             fontWeight="900"
             letterSpacing="0.06em"
             style={{
-              filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.85))',
+              filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.9))',
             }}
           >
             {cleanName}
@@ -357,7 +470,6 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
           const a1 = i * sliceAngle
           const a2 = (i + 1) * sliceAngle
           const aMid = (i + 0.5) * sliceAngle
-          const color = WHEEL_COLORS[i % WHEEL_COLORS.length]
 
           const rad1 = (a1 * Math.PI) / 180
           const rad2 = (a2 * Math.PI) / 180
@@ -373,44 +485,80 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
             cleanName.length > 15 ? cleanName.slice(0, 14) + '…' : cleanName
           const fontSize = N > 10 ? 11 : N > 6 ? 13 : 15
 
+          // Peg at slice starting divider line
           const pinRad = (a1 * Math.PI) / 180
-          const pinX = cx + (radius - 6) * Math.sin(pinRad)
-          const pinY = cy - (radius - 6) * Math.cos(pinRad)
+          const pinX = cx + (radius - 8) * Math.sin(pinRad)
+          const pinY = cy - (radius - 8) * Math.cos(pinRad)
+
+          // Flip text when angle is in the right half (0 to 180) so text is always right-side up
+          const isFlipped = aMid > 0 && aMid < 180
+          const textY = cy - radius * 0.55
 
           return (
             <g key={member.id}>
+              {/* Colored Slice with rich gradient */}
               <path
                 d={pathData}
-                fill={color}
+                fill={`url(#sliceGrad-${i % SLICE_GRADIENTS.length})`}
                 stroke="#0f172a"
                 strokeWidth="2.5"
               />
+
+              {/* Slice Divider Chrome Spoke */}
+              <line
+                x1={cx}
+                y1={cy}
+                x2={x1}
+                y2={y1}
+                stroke="#0f172a"
+                strokeWidth="2.5"
+              />
+              <line
+                x1={cx}
+                y1={cy}
+                x2={x1}
+                y2={y1}
+                stroke="url(#chromeSpokeGrad)"
+                strokeWidth="1.5"
+              />
+
+              {/* Member Name Label - Right-side up on every slice */}
               <g transform={`rotate(${aMid} ${cx} ${cy})`}>
                 <text
                   x={cx}
-                  y={cy - radius * 0.52}
+                  y={textY}
                   textAnchor="middle"
-                  transform={`rotate(90 ${cx} ${cy - radius * 0.52})`}
+                  transform={`rotate(${isFlipped ? -90 : 90} ${cx} ${textY})`}
                   fill="#ffffff"
                   fontSize={fontSize}
                   fontWeight="900"
                   letterSpacing="0.05em"
                   style={{
-                    filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.9))',
+                    filter:
+                      'drop-shadow(0 2px 4px rgba(0,0,0,0.95)) drop-shadow(0 0 2px rgba(0,0,0,0.8))',
                     userSelect: 'none',
                   }}
                 >
                   {truncatedName}
                 </text>
               </g>
-              {/* Chrome Divider Pin */}
+
+              {/* Chrome Divider Pin Stud */}
               <circle
                 cx={pinX}
                 cy={pinY}
-                r="3.5"
-                fill="#f8fafc"
-                stroke="#334155"
+                r="4.5"
+                fill="url(#pegGold)"
+                stroke="#78350f"
                 strokeWidth="1.2"
+                style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}
+              />
+              <circle
+                cx={pinX - 1}
+                cy={pinY - 1}
+                r="1.2"
+                fill="#ffffff"
+                opacity="0.9"
               />
             </g>
           )
@@ -424,7 +572,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     state.currentTurn?.phase === 'elimination_pending'
 
   return (
-    <div className="fixed inset-0 w-screen h-screen min-h-screen z-50 bg-slate-100 text-slate-900 flex flex-col justify-between overflow-hidden">
+    <div className="fixed inset-0 w-screen h-screen min-h-screen z-50 bg-gradient-to-b from-slate-100 via-indigo-50/30 to-slate-200 text-slate-900 flex flex-col justify-between overflow-hidden">
       <style>{`
         @keyframes carnivalChase {
           0%, 100% {
@@ -433,14 +581,15 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
           }
           50% {
             opacity: 1;
-            filter: drop-shadow(0 0 8px #fef08a);
+            filter: drop-shadow(0 0 10px #fef08a);
             fill: #ffffff;
           }
         }
-        @keyframes needleWobble {
+        @keyframes needleWobbleFast {
           0% { transform: rotate(0deg); }
-          25% { transform: rotate(-5deg); }
-          75% { transform: rotate(5deg); }
+          25% { transform: rotate(-7deg); }
+          50% { transform: rotate(0deg); }
+          75% { transform: rotate(6deg); }
           100% { transform: rotate(0deg); }
         }
       `}</style>
@@ -565,7 +714,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 onClick={() => {
                   clearPendingWheelResult(gameId, turnNumber)
                   setFullScreen(false)
-                  onNoElimination()
+                  onNoElimination?.()
                 }}
                 className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-colors cursor-pointer"
               >
@@ -601,75 +750,129 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
 
       {/* ─── Main Viewport Area: Spin the Wheel Dominates the Screen ─── */}
       <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-2 sm:p-4 my-auto w-full relative">
+        {/* Ambient Stage Lighting Glow */}
+        <div className="absolute w-[450px] h-[450px] sm:w-[600px] sm:h-[600px] md:w-[720px] md:h-[720px] rounded-full bg-gradient-to-tr from-amber-400/20 via-indigo-500/15 to-purple-600/20 blur-3xl pointer-events-none transform -translate-y-2" />
+
+
         {spinError && (
-          <div className="mb-2 p-2 px-3 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg shadow-2xs">
+          <div className="mb-2 p-2 px-3 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg shadow-2xs z-10">
             ⚠️ {spinError}
           </div>
         )}
 
-        {/* Scaled Wheel Graphic */}
-        <div className="relative w-full max-w-[480px] sm:max-w-[540px] md:max-w-[600px] lg:max-w-[650px] aspect-square max-h-[64vh] flex items-center justify-center">
+        {/* Scaled Wheel Graphic (Significantly Larger) */}
+        <div className="relative w-full max-w-[560px] sm:max-w-[640px] md:max-w-[700px] lg:max-w-[760px] xl:max-w-[800px] aspect-square max-h-[72vh] flex items-center justify-center z-10">
           <svg
             viewBox="0 0 400 400"
-            className="w-full h-full drop-shadow-[0_15px_35px_rgba(79,70,229,0.25)] overflow-visible select-none"
+            className="w-full h-full drop-shadow-[0_20px_45px_rgba(79,70,229,0.3)] overflow-visible select-none"
           >
             <defs>
+              {/* Metallic Gold Outer Rim Gradient */}
               <linearGradient id="goldRimGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#fef08a" />
-                <stop offset="25%" stopColor="#f59e0b" />
-                <stop offset="50%" stopColor="#b45309" />
-                <stop offset="75%" stopColor="#fde047" />
-                <stop offset="100%" stopColor="#d97706" />
+                <stop offset="0%" stopColor="#fffbeb" />
+                <stop offset="15%" stopColor="#fde047" />
+                <stop offset="35%" stopColor="#d97706" />
+                <stop offset="55%" stopColor="#78350f" />
+                <stop offset="75%" stopColor="#f59e0b" />
+                <stop offset="90%" stopColor="#fef08a" />
+                <stop offset="100%" stopColor="#b45309" />
               </linearGradient>
+
+              {/* Brass Peg Stud Gradient */}
+              <radialGradient id="pegGold" cx="30%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="30%" stopColor="#fef08a" />
+                <stop offset="70%" stopColor="#d97706" />
+                <stop offset="100%" stopColor="#78350f" />
+              </radialGradient>
+
+              {/* Chrome Spoke Gradient */}
+              <linearGradient id="chromeSpokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.8" />
+                <stop offset="50%" stopColor="#94a3b8" stopOpacity="0.5" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0.8" />
+              </linearGradient>
+
+              {/* Glass Sheen Reflection Arc Overlay */}
+              <linearGradient id="glassSheenGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
+                <stop offset="45%" stopColor="#ffffff" stopOpacity="0.08" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+              </linearGradient>
+
+              {/* Center Medallion Jewel */}
               <radialGradient id="centerHubGrad" cx="35%" cy="35%" r="65%">
-                <stop offset="0%" stopColor="#4338ca" />
-                <stop offset="60%" stopColor="#312e81" />
+                <stop offset="0%" stopColor="#4f46e5" />
+                <stop offset="50%" stopColor="#312e81" />
                 <stop offset="100%" stopColor="#1e1b4b" />
               </radialGradient>
+
+              {/* Pointer Needle Gradient */}
               <linearGradient id="pointerGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#ef4444" />
-                <stop offset="50%" stopColor="#dc2626" />
+                <stop offset="0%" stopColor="#f87171" />
+                <stop offset="30%" stopColor="#ef4444" />
+                <stop offset="70%" stopColor="#dc2626" />
                 <stop offset="100%" stopColor="#991b1b" />
               </linearGradient>
+
+              {/* Slice Rich Radial Gradients */}
+              {SLICE_GRADIENTS.map((g, idx) => (
+                <radialGradient
+                  key={g.id}
+                  id={`sliceGrad-${idx}`}
+                  cx="50%"
+                  cy="50%"
+                  r="50%"
+                  fx="35%"
+                  fy="35%"
+                >
+                  <stop offset="0%" stopColor={g.light} />
+                  <stop offset="40%" stopColor={g.from} />
+                  <stop offset="100%" stopColor={g.to} />
+                </radialGradient>
+              ))}
             </defs>
 
-            {/* Outer Decorative Rings */}
-            <circle cx="200" cy="200" r="195" fill="#0f172a" stroke="#1e293b" strokeWidth="4" />
-            <circle cx="200" cy="200" r="183" fill="none" stroke="url(#goldRimGradient)" strokeWidth="18" />
-            <circle cx="200" cy="200" r="173" fill="none" stroke="#0f172a" strokeWidth="3" />
+            {/* Outer Decorative Rings with High Contrast Shadow */}
+            <circle cx="200" cy="200" r="196" fill="#090d16" stroke="#1e293b" strokeWidth="4" />
+            <circle cx="200" cy="200" r="184" fill="none" stroke="url(#goldRimGradient)" strokeWidth="18" />
+            <circle cx="200" cy="200" r="174" fill="none" stroke="#090d16" strokeWidth="3" />
 
-            {/* 24 Perimeter Carnival Chase Lights */}
+            {/* 28 Perimeter Carnival Chase Lights with Metallic Bezel Sockets */}
             {CARNIVAL_BULBS.map((bulb) => {
-              const delay = bulb.phase * 0.14
+              const delay = bulb.phase * 0.12
               return (
                 <g key={bulb.id}>
+                  {/* Socket cup */}
                   <circle
                     cx={bulb.cx}
                     cy={bulb.cy}
-                    r="6.5"
-                    fill="#78350f"
-                    stroke="#451a03"
+                    r="6.8"
+                    fill="#451a03"
+                    stroke="#78350f"
                     strokeWidth="1"
                   />
+                  {/* Lamp bulb */}
                   <circle
                     cx={bulb.cx}
                     cy={bulb.cy}
-                    r="4.5"
+                    r="4.8"
                     fill={isSpinning ? '#fef08a' : '#fde047'}
                     stroke="#b45309"
                     strokeWidth="1"
                     style={{
                       animation: isSpinning
-                        ? `carnivalChase 0.56s infinite ease-in-out ${delay}s`
+                        ? `carnivalChase 0.48s infinite ease-in-out ${delay}s`
                         : 'none',
                     }}
                   />
+                  {/* Bulb specular glint */}
                   <circle
                     cx={bulb.cx - 1.2}
                     cy={bulb.cy - 1.2}
-                    r="1.2"
+                    r="1.4"
                     fill="#ffffff"
-                    opacity="0.85"
+                    opacity="0.9"
                   />
                 </g>
               )
@@ -681,10 +884,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 transform: `rotate(${wheelRotation}deg)`,
                 transformOrigin: '200px 200px',
                 transitionProperty: 'transform',
-                transitionDuration: isSpinning ? '5000ms' : '0ms',
-                transitionTimingFunction: isSpinning
-                  ? 'cubic-bezier(0.12, 0.85, 0.18, 1)'
-                  : 'ease',
+                transitionDuration: isSpinning ? transitionDuration : '0ms',
+                transitionTimingFunction: isSpinning ? transitionTiming : 'ease',
               }}
             >
               {renderWheelSlices()}
@@ -697,41 +898,65 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 stroke="#0f172a"
                 strokeWidth="4"
               />
+              {/* Acrylic Glass Sheen Overlay */}
+              <path
+                d="M 35 200 A 165 165 0 0 1 365 200 Z"
+                fill="url(#glassSheenGrad)"
+                pointerEvents="none"
+              />
             </g>
 
             {/* 3D Center Hub */}
-            <g className="drop-shadow-lg pointer-events-none">
+            <g className="drop-shadow-2xl pointer-events-none">
+              {/* Outer Gold Medallion Ring with Rivets */}
               <circle
                 cx="200"
                 cy="200"
-                r="36"
+                r="40"
                 fill="url(#goldRimGradient)"
                 stroke="#78350f"
-                strokeWidth="2"
+                strokeWidth="2.5"
               />
+              {/* 8 Decorative bolt studs around hub rim */}
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((ang) => {
+                const rad = (ang * Math.PI) / 180
+                const bx = 200 + 34 * Math.sin(rad)
+                const by = 200 - 34 * Math.cos(rad)
+                return (
+                  <circle
+                    key={ang}
+                    cx={bx}
+                    cy={by}
+                    r="2"
+                    fill="#fef08a"
+                    stroke="#78350f"
+                    strokeWidth="0.8"
+                  />
+                )
+              })}
+              {/* Inner Jewel Bezel */}
               <circle
                 cx="200"
                 cy="200"
-                r="28"
+                r="30"
                 fill="url(#centerHubGrad)"
                 stroke="#fbbf24"
                 strokeWidth="2"
               />
-              <circle
-                cx="194"
-                cy="194"
-                r="16"
+              {/* Glass Specular Arc on Jewel */}
+              <path
+                d="M 174 190 A 26 26 0 0 1 226 190 A 24 24 0 0 0 174 190 Z"
                 fill="#ffffff"
-                opacity="0.15"
+                opacity="0.35"
               />
               <text
                 x="200"
                 y="207"
                 textAnchor="middle"
                 fill="#ffffff"
-                fontSize="20"
+                fontSize="22"
                 fontWeight="bold"
-                style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}
+                style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.8))' }}
               >
                 🎡
               </text>
@@ -741,32 +966,42 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
             <g
               className="pointer-events-none"
               style={{
-                filter: 'drop-shadow(0 4px 6px rgba(0,0,0,0.5))',
-                animation: isSpinning ? 'needleWobble 0.14s infinite ease-in-out' : 'none',
+                filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.6))',
+                animation: isSpinning ? 'needleWobbleFast 0.12s infinite ease-in-out' : 'none',
                 transformOrigin: '200px 16px',
               }}
             >
               <polygon
-                points="200,48 186,10 214,10"
+                points="200,52 184,8 216,8"
                 fill="url(#pointerGrad)"
                 stroke="#ffffff"
-                strokeWidth="2"
+                strokeWidth="2.5"
                 strokeLinejoin="round"
+              />
+              {/* Gold Spine Accent */}
+              <line
+                x1="200"
+                y1="16"
+                x2="200"
+                y2="46"
+                stroke="#fef08a"
+                strokeWidth="1.5"
+                opacity="0.9"
               />
               <circle
                 cx="200"
                 cy="16"
-                r="5"
-                fill="#fbbf24"
+                r="6.5"
+                fill="url(#pegGold)"
                 stroke="#78350f"
-                strokeWidth="1.5"
+                strokeWidth="2"
               />
               <circle
-                cx="199"
-                cy="15"
-                r="1.5"
+                cx="198.5"
+                cy="14.5"
+                r="2"
                 fill="#ffffff"
-                opacity="0.8"
+                opacity="0.9"
               />
             </g>
           </svg>
@@ -827,9 +1062,10 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                   type="button"
                   disabled={disabled || isSpinning}
                   onClick={handleSpinOrRespin}
-                  className="w-full py-3.5 px-6 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:via-indigo-800 hover:to-purple-700 disabled:opacity-50 text-white font-black text-base sm:text-lg rounded-2xl shadow-lg hover:shadow-indigo-500/25 transition-all hover:scale-[1.02] active:scale-95 text-center cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full py-4 px-8 bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:via-purple-700 hover:to-indigo-800 disabled:opacity-50 text-white font-black text-lg sm:text-xl rounded-2xl shadow-xl hover:shadow-indigo-500/35 transition-all hover:scale-[1.03] active:scale-95 text-center cursor-pointer flex items-center justify-center gap-2.5 border border-indigo-400/30"
                 >
-                  <span>🎡</span> Spin the Wheel
+                  <span className="text-2xl animate-spin" style={{ animationDuration: '4s' }}>🎡</span>
+                  <span>Spin the Wheel</span>
                 </button>
               )}
               {aliveMembers.length === 0 && (

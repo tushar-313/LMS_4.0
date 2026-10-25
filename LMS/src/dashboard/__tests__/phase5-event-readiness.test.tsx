@@ -137,12 +137,12 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
     it('parses all questions with exact schema and uniform distribution', () => {
       const res = parseQuestionCSV(testingQuestionBankCSV)
       expect(res.success).toBe(true)
-      expect(res.validRows).toBe(390)
+      expect(res.validRows).toBe(470)
       expect(res.errors).toHaveLength(0)
 
-      // Check all 5 domains are represented
+      // Check all 6 domains are represented
       const domains = new Set(res.questions.map((q) => q.domain))
-      expect(domains.size).toBe(5)
+      expect(domains.size).toBe(6)
 
       // Check all 3 difficulties are represented
       const difficulties = new Set(res.questions.map((q) => q.difficulty))
@@ -159,7 +159,7 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       const lastPick = selectRandomQuestion(bank, () => 0.999)
       expect(lastPick.success).toBe(true)
       if (lastPick.success) {
-        expect(lastPick.question.name).toBe('390')
+        expect(lastPick.question.name).toBe('470')
       }
     })
 
@@ -210,7 +210,7 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
 
       const syncedBank = syncUsedQuestionsFromGameState(bank, simulatedState)
       expect(syncedBank.usedQuestionIds).toContain(q.id)
-      expect(getRemainingQuestionCount(syncedBank)).toBe(389)
+      expect(getRemainingQuestionCount(syncedBank)).toBe(469)
     })
 
     it('rejects malformed CSV uploads without corrupting previously valid state', () => {
@@ -224,7 +224,7 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       expect(corruptRes.errors.length).toBeGreaterThan(0)
 
       // Valid questions remain uncorrupted
-      expect(validRes.validRows).toBe(390)
+      expect(validRes.validRows).toBe(470)
     })
   })
 
@@ -568,8 +568,8 @@ describe('Phase 5 — Event Readiness & Integration Verification', () => {
       expect(screen.queryByText('Import Backup')).not.toBeInTheDocument()
       expect(screen.queryByText('Organizer Action Log (Audit Trail)')).not.toBeInTheDocument()
 
-      // Verify bundled question bank is loaded automatically (390 total)
-      expect(screen.getByText(/390\s+total/)).toBeInTheDocument()
+      // Verify bundled question bank is loaded automatically (470 total)
+      expect(screen.getByText(/470\s+total/)).toBeInTheDocument()
 
       // Verify ribbon shows Turn and Active Team, but not Turn Phase
       expect(screen.getByText(/Turn:/i)).toBeInTheDocument()

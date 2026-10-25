@@ -218,7 +218,6 @@ describe('LMS 4.0 Incremental Updates', () => {
       // Clicking reveals explanation
       fireEvent.click(toggleBtn)
       expect(screen.getByText(questionWithExplanation.explanation)).toBeDefined()
-      expect(screen.getByText(/Organiser-Only Explanation:/i)).toBeDefined()
 
       // Clicking again hides explanation
       const hideBtn = screen.getByRole('button', { name: /Hide Organiser Explanation/i })

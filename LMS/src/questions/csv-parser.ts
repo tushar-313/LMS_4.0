@@ -77,6 +77,12 @@ const DOMAIN_MAP: Record<string, QuestionDomain> = {
   'tech trivia': QuestionDomain.TechTrivia,
   'tech_trivia': QuestionDomain.TechTrivia,
   'techtrivia': QuestionDomain.TechTrivia,
+  'cybersecurity': QuestionDomain.Cybersecurity,
+  'cybersec': QuestionDomain.Cybersecurity,
+  'cbs': QuestionDomain.Cybersecurity,
+  'cyber security': QuestionDomain.Cybersecurity,
+  'cyber_security': QuestionDomain.Cybersecurity,
+  'cyber': QuestionDomain.Cybersecurity,
 }
 
 const DIFFICULTY_MAP: Record<string, QuestionDifficulty> = {
@@ -246,7 +252,7 @@ export function parseQuestionCSV(csvContent: string): CSVParseResult {
     // Validate domain
     const domain = DOMAIN_MAP[domainRaw.toLowerCase().trim()]
     if (!domain && domainRaw) {
-      rowErrors.push(`Unknown domain "${domainRaw}". Expected one of: AI/ML, Web Dev, CP/DSA, Web3, Tech Trivia`)
+      rowErrors.push(`Unknown domain "${domainRaw}". Expected one of: AI/ML, Web Dev, CP/DSA, Web3, Tech Trivia, Cybersecurity (cbs)`)
     }
 
     // Validate difficulty

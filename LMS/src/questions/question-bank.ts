@@ -100,6 +100,7 @@ export function normalizeDomain(domain: string): string {
   if (s === 'aiml') return 'ai_ml'
   if (s === 'webdev') return 'web_dev'
   if (s === 'techtrivia') return 'tech_trivia'
+  if (s === 'cybersecurity' || s === 'cybersec' || s === 'cyber_security' || s === 'cyber') return 'cbs'
   return s
 }
 

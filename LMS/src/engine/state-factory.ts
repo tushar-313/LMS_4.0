@@ -129,6 +129,7 @@ export function createInitialQuestionBankStats(): QuestionBankStats {
     [QuestionDomain.CPDSA]: 0,
     [QuestionDomain.Web3]: 0,
     [QuestionDomain.TechTrivia]: 0,
+    [QuestionDomain.Cybersecurity]: 0,
   }
 
   const availableByDifficulty: Record<QuestionDifficulty, number> = {

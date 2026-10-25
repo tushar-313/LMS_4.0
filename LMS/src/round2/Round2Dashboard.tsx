@@ -26,6 +26,7 @@ const DOMAIN_OPTIONS = [
   { id: 'tech_trivia', code: 'tt', label: 'Tech Trivia' },
   { id: 'web_dev', code: 'wd', label: 'Web Dev' },
   { id: 'web3', code: 'wt', label: 'Web3' },
+  { id: 'cbs', code: 'cbs', label: 'CBS (Cybersec)' },
 ]
 
 const DIFFICULTY_OPTIONS = [
@@ -684,7 +685,7 @@ export const Round2Dashboard: React.FC = () => {
                     value={selectedDomain}
                     onChange={(e) => changeQuestionFilter(e.target.value, selectedDifficulty)}
                     className="text-[10px] md:text-[11px] font-mono font-bold uppercase bg-white hover:bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-700 shadow-2xs focus:ring-1 focus:ring-slate-400 focus:outline-none cursor-pointer transition-colors"
-                    title="Domain (d): all, cd (CP/DSA), am (AI/ML), tt (Trivia), wd (Web Dev), wt (Web3)"
+                    title="Domain (d): all, cd (CP/DSA), am (AI/ML), tt (Trivia), wd (Web Dev), wt (Web3), cbs (Cybersec)"
                   >
                     {DOMAIN_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>

@@ -456,7 +456,8 @@ export const OrganizerDashboard: React.FC = () => {
       }
     } catch {}
 
-    if (currentTurn && currentTurn.phase !== TurnPhase.TurnComplete) {
+    const activeTurn = session.getState()?.currentTurn ?? currentTurn
+    if (activeTurn && activeTurn.phase !== TurnPhase.TurnComplete) {
       await executeAction({
         type: ActionType.CompleteTurn,
         timestamp: new Date().toISOString(),
@@ -815,8 +816,8 @@ export const OrganizerDashboard: React.FC = () => {
     }
   }
 
-  const handleEliminateMember = (memberId: string) => {
-    executeAction({
+  const handleEliminateMember = async (memberId: string): Promise<boolean> => {
+    return await executeAction({
       type: ActionType.EliminateMember,
       memberId: memberId as MemberId,
       timestamp: new Date().toISOString(),
@@ -1096,7 +1097,7 @@ export const OrganizerDashboard: React.FC = () => {
 
           {/* Discreet Small Corner Option for Organizer */}
           <div className="flex items-center gap-2.5 text-[11px] opacity-75 hover:opacity-100 transition-opacity">
-            {/* Domain: all, cd, am, tt, wd, wt */}
+            {/* Domain: all, cd, am, tt, wd, wt, cbs */}
             <div className="flex items-center gap-1">
               <span className="text-[10px] font-mono text-slate-400 select-none">d:</span>
               <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 gap-0.5">
@@ -1107,6 +1108,7 @@ export const OrganizerDashboard: React.FC = () => {
                   { id: 'tech_trivia', code: 'tt' },
                   { id: 'web_dev', code: 'wd' },
                   { id: 'web3', code: 'wt' },
+                  { id: 'cbs', code: 'cbs' },
                 ].map(({ id, code }) => {
                   const isSelected = currentDomain === id
                   return (

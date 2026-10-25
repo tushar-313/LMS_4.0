@@ -206,6 +206,7 @@ const DOMAIN_OPTIONS = [
   { id: 'tech_trivia', code: 'tt', label: 'tt' },
   { id: 'web_dev', code: 'wd', label: 'wd' },
   { id: 'web3', code: 'wt', label: 'wt' },
+  { id: 'cbs', code: 'cbs', label: 'cbs' },
 ]
 
 const DIFFICULTY_OPTIONS = [
@@ -470,7 +471,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                 }
               }}
               className="text-[10px] md:text-[11px] font-mono font-bold uppercase bg-white hover:bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-700 shadow-2xs focus:ring-1 focus:ring-slate-400 focus:outline-none cursor-pointer transition-colors"
-              title="Domain (d): all, cd (CP/DSA), am (AI/ML), tt (Trivia), wd (Web Dev), wt (Web3)"
+              title="Domain (d): all, cd (CP/DSA), am (AI/ML), tt (Trivia), wd (Web Dev), wt (Web3), cbs (Cybersec)"
             >
               {DOMAIN_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -996,10 +997,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   </button>
 
                   {showExplanation && (
-                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-xl text-xs text-slate-900 shadow-2xs space-y-1">
-                      <div className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
-                        Organiser-Only Explanation:
-                      </div>
+                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-xl text-xs text-slate-900 shadow-2xs">
                       <div className="italic leading-relaxed font-medium">
                         {currentActiveQuestion.explanation}
                       </div>
@@ -1063,10 +1061,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   </button>
 
                   {showExplanation && (
-                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-xl text-xs text-slate-900 shadow-2xs space-y-1">
-                      <div className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
-                        Organiser-Only Explanation:
-                      </div>
+                    <div className="mt-2 p-3 bg-white/90 border border-slate-300 rounded-xl text-xs text-slate-900 shadow-2xs">
                       <div className="italic leading-relaxed font-medium">
                         {currentActiveQuestion.explanation}
                       </div>

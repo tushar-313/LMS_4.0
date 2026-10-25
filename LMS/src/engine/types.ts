@@ -242,6 +242,8 @@ export enum QuestionDomain {
   CPDSA = 'cp_dsa',
   Web3 = 'web3',
   TechTrivia = 'tech_trivia',
+  Cybersecurity = 'cbs',
+  CBS = 'cbs',
 }
 
 export enum QuestionDifficulty {

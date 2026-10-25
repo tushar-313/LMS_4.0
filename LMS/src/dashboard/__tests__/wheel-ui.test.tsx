@@ -119,4 +119,62 @@ describe('WheelSection Graphical Spinning Wheel UI', () => {
     })
     expect(screen.getByText(/wheel landed on — eliminated member:/i)).toBeDefined()
   })
+
+  it('automatically triggers onStartNextTurn when confirming elimination', async () => {
+    const onConfirmElimination = vi.fn().mockResolvedValue(true)
+    const onStartNextTurn = vi.fn()
+
+    render(
+      <WheelSection
+        state={sampleState}
+        activeTeam={activeTeam}
+        isFullScreen={true}
+        onConfirmElimination={onConfirmElimination}
+        onStartNextTurn={onStartNextTurn}
+        onCompleteTurn={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /spin the wheel/i }))
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    const confirmBtn = screen.getByRole('button', { name: /confirm elimination/i })
+    await act(async () => {
+      fireEvent.click(confirmBtn)
+    })
+
+    expect(onConfirmElimination).toHaveBeenCalledTimes(1)
+    expect(onStartNextTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('triggers boundary suspense tease where it arrives at boundary then drops to member in last milliseconds', () => {
+    render(
+      <WheelSection
+        state={sampleState}
+        activeTeam={activeTeam}
+        isFullScreen={true}
+        onConfirmElimination={vi.fn()}
+        onNoElimination={vi.fn()}
+        onCompleteTurn={vi.fn()}
+        defaultSuspenseMode="always"
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /spin the wheel/i }))
+
+    // At 4600ms, wheel is decelerating right on the boundary (still spinning, not yet landed)
+    act(() => {
+      vi.advanceTimersByTime(4600)
+    })
+    expect(screen.queryByText(/wheel landed on — eliminated member:/i)).toBeNull()
+
+    // At 5000ms (in the very last milliseconds), it clicks over into the member's slice
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(screen.getByText(/wheel landed on — eliminated member:/i)).toBeDefined()
+  })
 })
+
