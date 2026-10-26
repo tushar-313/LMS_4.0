@@ -569,16 +569,6 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
               >
                 <span>⚡</span> Restore Defaults
               </button>
-              <button
-                type="button"
-                onClick={handleStartRoundFromRoster}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold shadow-2xs hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
-                title="Done editing, start round in full screen"
-                aria-label="Done • Start Round 2"
-              >
-                <span>🚀</span>
-                <span>Done • Start Round 2 →</span>
-              </button>
             </div>
           </div>
 
@@ -727,6 +717,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
               onClick={handleStartRoundFromRoster}
               className="px-7 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm sm:text-base rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto"
               title="Start Round 2 in Full Screen presentation mode"
+              aria-label="Done • Start Round 2"
             >
               <span>🚀</span>
               <span>Start Round 2 →</span>
@@ -850,15 +841,16 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
         </header>
       )}
 
-      {/* ─── Floating Exit Full Screen Button in Full Screen ─────────────────── */}
+      {/* ─── Floating Exit Full Screen Button in Full Screen (Subtle & Unobtrusive) ─── */}
       {isFullScreen && (
         <button
           type="button"
           onClick={toggleFullScreen}
-          className="fixed top-2.5 right-3 z-50 p-1.5 px-3 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-xs font-bold shadow-md backdrop-blur-xs transition-all flex items-center gap-1.5 cursor-pointer opacity-75 hover:opacity-100"
+          aria-label="Exit Full Screen"
+          className="fixed top-2 right-3 z-50 px-2 py-0.5 rounded-md bg-white/70 hover:bg-white text-slate-400 hover:text-slate-700 text-[11px] font-medium border border-slate-200/70 shadow-2xs backdrop-blur-xs transition-all flex items-center gap-1 cursor-pointer opacity-50 hover:opacity-100"
           title="Exit Full Screen (Esc)"
         >
-          <span>⤓</span>
+          <span className="text-[10px]">⤓</span>
           <span>Exit Full Screen</span>
         </button>
       )}
@@ -1017,7 +1009,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
             className={
               isFullScreen
                 ? 'flex-1 min-h-0 w-full max-w-7xl mx-auto flex flex-col justify-between py-2 gap-3'
-                : 'space-y-4 max-w-5xl mx-auto w-full py-2'
+                : 'space-y-4 max-w-7xl mx-auto w-full py-2'
             }
           >
             {/* Confidential Bidding Header - Compact / Small */}
@@ -1062,34 +1054,34 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                   return (
                     <div
                       key={team.id}
-                      className={`flex flex-col justify-between p-4 rounded-xl border transition-all ${
+                      className={`flex flex-col justify-between p-4 sm:p-4.5 rounded-2xl border-2 transition-all ${
                         isFullScreen ? 'h-full' : ''
                       } ${
                         isOut
                           ? 'bg-slate-50/80 border-rose-200 opacity-60'
                           : hasBid
-                          ? 'bg-indigo-50/40 border-indigo-300 shadow-xs'
-                          : 'bg-white border-slate-200'
+                          ? 'bg-indigo-50/50 border-indigo-400 shadow-sm'
+                          : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300'
                       }`}
                     >
                       <div>
                         {/* Team Name & Current Balance */}
-                        <div className="flex items-center justify-between gap-1 pb-2 border-b border-slate-100">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-100">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className="w-3 h-3 rounded-full shrink-0"
+                              className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs"
                               style={{ backgroundColor: team.color }}
                             />
-                            <span className={`text-sm font-black truncate ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`} title={team.name}>
+                            <span className={`text-base sm:text-lg font-black truncate ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`} title={team.name}>
                               {team.name}
                             </span>
                           </div>
                           {isOut ? (
-                            <span className="text-[9px] font-black uppercase text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200">
+                            <span className="text-[10px] font-black uppercase text-rose-700 bg-rose-100 px-2 py-0.5 rounded border border-rose-200 shrink-0">
                               OUT
                             </span>
                           ) : (
-                            <span className="text-xs font-mono font-bold text-slate-400">
+                            <span className="text-xs font-mono font-bold text-slate-400 shrink-0">
                               #{idx + 1}
                             </span>
                           )}
@@ -1097,7 +1089,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
 
                         {/* Members Chips row with elimination toggle */}
                         {team.members && team.members.length > 0 && (
-                          <div className="flex flex-wrap gap-1 py-1.5 border-b border-slate-100">
+                          <div className="flex flex-wrap gap-1.5 py-2 border-b border-slate-100">
                             {team.members.map((m, mIdx) => {
                               const isMOut = isMemberEliminated(team.eliminatedMembers, m)
                               return (
@@ -1105,27 +1097,27 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                                   key={mIdx}
                                   type="button"
                                   onClick={() => toggleMemberElimination(team.id, m)}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer flex items-center gap-0.5 ${
+                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
                                     isMOut
                                       ? 'bg-rose-50 text-rose-600 line-through border-rose-200 opacity-60'
-                                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
+                                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200 shadow-2xs'
                                   }`}
                                   title={`Click to ${isMOut ? 'revive' : 'eliminate'} ${m}`}
                                 >
                                   <span>{isMOut ? '💀' : '👤'}</span>
-                                  <span className="truncate max-w-[70px]">{m}</span>
+                                  <span className="truncate max-w-[140px] sm:max-w-none">{m}</span>
                                 </button>
                               )
                             })}
                           </div>
                         )}
 
-                        <div className="py-2">
-                          <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                        <div className="py-2.5">
+                          <span className="text-[10px] sm:text-[11px] uppercase font-extrabold text-slate-400 block tracking-wider">
                             Balance
                           </span>
-                          <span className="text-lg font-black text-slate-900">
-                            {team.score.toLocaleString()} <span className="text-xs text-slate-500 font-semibold">pts</span>
+                          <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                            {team.score.toLocaleString()} <span className="text-xs text-slate-500 font-bold">pts</span>
                           </span>
                         </div>
                       </div>
@@ -1373,19 +1365,19 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
             <div
               className={
                 isFullScreen
-                  ? 'space-y-4 max-w-6xl mx-auto w-full py-2'
-                  : 'space-y-4 max-w-5xl mx-auto w-full py-2'
+                  ? 'space-y-4 max-w-7xl mx-auto w-full py-2'
+                  : 'space-y-4 max-w-7xl mx-auto w-full py-2'
               }
             >
               {/* 5-Team Answer Adjudication Rows */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
-                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                  <h3 className="text-xs sm:text-sm font-black text-slate-600 uppercase tracking-wider">
                     {isResultsRevealed ? 'Team Outcomes & Score Updates:' : 'Select Option Chosen by Each Team:'}
                   </h3>
                   <div className="flex items-center gap-2">
                     {showConfidentialAnswer && !isResultsRevealed && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black">
+                      <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs sm:text-sm font-black shadow-2xs">
                         Correct Answer: {currentQuestion?.correctOption}
                       </span>
                     )}
@@ -1393,47 +1385,47 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowConfidentialAnswer(!showConfidentialAnswer)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 shadow-2xs cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-1.5 shadow-2xs cursor-pointer"
                       >
                         <span>👁</span>
                         <span>{showConfidentialAnswer ? 'Hide Correct Key' : 'Reveal Correct Key'}</span>
                       </button>
                     ) : (
-                      <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-black">
+                      <span className="px-3.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs sm:text-sm font-black shadow-2xs">
                         Official Answer: Option {currentQuestion?.correctOption} ✓
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {teams.map((team) => {
                     const isOut = isRound2TeamOut(team)
                     if (isOut) {
                       return (
                         <div
                           key={team.id}
-                          className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-100/70 opacity-60 flex flex-wrap items-center justify-between gap-3"
+                          className="p-4 sm:p-5 rounded-2xl border-2 border-slate-200 bg-slate-100/70 opacity-60 flex flex-wrap items-center justify-between gap-4"
                         >
-                          <div className="flex items-center gap-2.5 min-w-[200px]">
+                          <div className="flex items-center gap-3 min-w-[220px]">
                             <span
-                              className="w-3.5 h-3.5 rounded-full shrink-0"
+                              className="w-4 h-4 rounded-full shrink-0"
                               style={{ backgroundColor: team.color }}
                             />
                             <div>
-                              <h4 className="text-sm font-black text-slate-700 line-through">{team.name}</h4>
-                              <span className="text-xs text-slate-400">
+                              <h4 className="text-base sm:text-lg font-black text-slate-700 line-through">{team.name}</h4>
+                              <span className="text-xs sm:text-sm text-slate-400">
                                 Balance: {team.score.toLocaleString()} pts • OUT
                               </span>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-1 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black uppercase">
+                            <span className="px-3 py-1 rounded-lg bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black uppercase">
                               ⛔ OUT (All Members Eliminated)
                             </span>
                           </div>
                           <div className="min-w-[160px] text-right">
-                            <span className="text-xs text-slate-400 italic">No score change</span>
+                            <span className="text-xs sm:text-sm text-slate-400 italic">No score change</span>
                           </div>
                         </div>
                       )
@@ -1443,24 +1435,24 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
 
                     const rowBgStyle = isResultsRevealed
                       ? team.isCorrect
-                        ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
-                        : 'bg-rose-50/70 border-rose-300 shadow-2xs'
-                      : 'bg-white border-slate-200 shadow-2xs'
+                        ? 'bg-emerald-50/80 border-emerald-300 shadow-xs ring-1 ring-emerald-200'
+                        : 'bg-rose-50/80 border-rose-300 shadow-xs ring-1 ring-rose-200'
+                      : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300'
 
                     return (
                       <div
                         key={team.id}
-                        className={`p-3.5 sm:p-4 rounded-xl border transition-all flex flex-wrap items-center justify-between gap-3 ${rowBgStyle}`}
+                        className={`p-4 sm:p-5 md:p-5.5 rounded-2xl border-2 transition-all flex flex-wrap items-center justify-between gap-4 ${rowBgStyle}`}
                       >
                         {/* Left: Team & Bid info */}
-                        <div className="flex items-center gap-2.5 min-w-[200px]">
+                        <div className="flex items-center gap-3 min-w-[240px]">
                           <span
-                            className="w-3.5 h-3.5 rounded-full shrink-0"
+                            className="w-4 h-4 rounded-full shrink-0 shadow-2xs"
                             style={{ backgroundColor: team.color }}
                           />
                           <div>
-                            <h4 className="text-sm font-black text-slate-900">{team.name}</h4>
-                            <div className="flex items-center gap-2 text-xs text-slate-500">
+                            <h4 className="text-base sm:text-lg md:text-xl font-black text-slate-900">{team.name}</h4>
+                            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-500 mt-0.5">
                               <span>
                                 Balance:{' '}
                                 <strong className="text-slate-900 font-black">
@@ -1469,7 +1461,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                               </span>
                               {isResultsRevealed && (
                                 <span
-                                  className={`font-black text-xs ${
+                                  className={`font-black text-xs sm:text-sm ${
                                     team.isCorrect ? 'text-emerald-700' : 'text-rose-600'
                                   }`}
                                 >
@@ -1485,10 +1477,10 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                         </div>
 
                         {/* Middle: Option Selector Buttons (A, B, C, D) */}
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2 sm:gap-3">
                           {(['A', 'B', 'C', 'D'] as OptionLetter[]).map((letter) => {
                             const isChosen = team.chosenOption === letter
-                            let btnStyle = 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+                            let btnStyle = 'bg-white hover:bg-slate-100 border-slate-300 text-slate-800 hover:border-slate-400'
 
                             if (isResultsRevealed) {
                               if (isChosen) {
@@ -1499,7 +1491,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                                 btnStyle = 'bg-slate-50 border-slate-200 text-slate-400 opacity-40'
                               }
                             } else if (isChosen) {
-                              btnStyle = 'bg-indigo-600 border-indigo-700 text-white shadow-xs'
+                              btnStyle = 'bg-indigo-600 border-indigo-700 text-white shadow-md ring-2 ring-indigo-300'
                             }
 
                             return (
@@ -1508,11 +1500,11 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                                 type="button"
                                 disabled={isResultsRevealed}
                                 onClick={() => setTeamChosenOption(team.id, letter)}
-                                className={`min-w-10 px-2 h-9 rounded-lg font-black text-xs transition-all border cursor-pointer active:scale-95 flex items-center justify-center gap-0.5 ${btnStyle}`}
+                                className={`w-11 h-11 sm:w-13 sm:h-13 rounded-xl font-black text-sm sm:text-base transition-all border-2 cursor-pointer active:scale-95 flex items-center justify-center gap-1 ${btnStyle}`}
                               >
                                 <span>{letter}</span>
                                 {isResultsRevealed && isChosen && (
-                                  <span className="text-[11px] leading-none">
+                                  <span className="text-xs sm:text-sm leading-none">
                                     {team.isCorrect ? '✓' : '✕'}
                                   </span>
                                 )}
@@ -1558,13 +1550,13 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                             )}
                           </div>
                         ) : (
-                          <div className="min-w-[140px] text-right">
+                          <div className="min-w-[160px] text-right">
                             {isSelected ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                Recorded: <strong className="text-indigo-600 font-black">{team.chosenOption}</strong>
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
+                                <span>✓</span> Recorded: Option {team.chosenOption}
                               </span>
                             ) : (
-                              <span className="text-xs text-slate-400 italic">No option selected</span>
+                              <span className="text-xs sm:text-sm text-slate-400 italic">No option selected</span>
                             )}
                           </div>
                         )}
@@ -1641,23 +1633,19 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
 
         {/* ─── PHASE 4: LEADERBOARD SCREEN ───────────────────────────────────── */}
         {phase === 'LEADERBOARD' && (
-          <div className={isFullScreen ? 'space-y-4 max-w-5xl mx-auto w-full py-2' : 'space-y-4'}>
+          <div className="space-y-4 max-w-6xl mx-auto w-full py-3 sm:py-5">
             {/* Header */}
-            <div className="text-center space-y-1 py-1">
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black uppercase tracking-wider">
+            <div className="text-center space-y-1.5 py-1">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-black uppercase tracking-wider">
                 🏆 Official Standings • Question #{roundNumber} Complete
               </span>
-              <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">
+              <h2 className="text-3xl sm:text-4xl md:text-5xl font-black text-slate-900 tracking-tight">
                 Round 2 Live Leaderboard
               </h2>
             </div>
 
             {/* Ranked Rows (Matches Round 1 TeamGrid Clean Style) */}
-            <div
-              className={
-                isFullScreen ? 'space-y-3 max-w-5xl mx-auto w-full' : 'space-y-2.5 max-w-4xl mx-auto w-full'
-              }
-            >
+            <div className="space-y-3.5 max-w-6xl mx-auto w-full">
               {sortedTeams.map((team, idx) => {
                 const isOut = isRound2TeamOut(team)
                 const isFirst = !isOut && idx === 0
@@ -1668,26 +1656,26 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                 return (
                   <div
                     key={team.id}
-                    className={`p-4 rounded-xl border transition-all flex flex-wrap items-center justify-between gap-3 ${
+                    className={`p-4 sm:p-5 md:p-6 rounded-2xl border-2 transition-all flex flex-wrap items-center justify-between gap-4 shadow-xs ${
                       isOut
                         ? 'bg-slate-50/80 border-slate-200 opacity-60'
                         : isFirst
-                        ? 'bg-amber-50/80 border-amber-300 shadow-xs'
+                        ? 'bg-amber-50/90 border-amber-300 shadow-md ring-2 ring-amber-200'
                         : isSecond
-                        ? 'bg-slate-50 border-slate-300'
+                        ? 'bg-slate-50/90 border-slate-300 shadow-xs'
                         : isThird
-                        ? 'bg-amber-50/30 border-amber-200'
-                        : 'bg-white border-slate-200'
+                        ? 'bg-amber-50/40 border-amber-200'
+                        : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300'
                     }`}
                   >
                     {/* Left: Rank Badge + Team */}
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3.5 sm:gap-4">
                       <div
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm shrink-0 border ${
+                        className={`w-11 h-11 sm:w-13 sm:h-13 rounded-xl flex items-center justify-center font-black text-base sm:text-xl shrink-0 border-2 ${
                           isOut
                             ? 'bg-rose-50 text-rose-600 border-rose-200'
                             : isFirst
-                            ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-2xs'
+                            ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-sm'
                             : isSecond
                             ? 'bg-slate-200 text-slate-800 border-slate-300'
                             : isThird
@@ -1699,18 +1687,18 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                       </div>
 
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 sm:gap-3">
                           <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs"
                             style={{ backgroundColor: team.color }}
                           />
-                          <h4 className={`text-base font-extrabold ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`}>{team.name}</h4>
+                          <h4 className={`text-lg sm:text-xl md:text-2xl font-black ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`}>{team.name}</h4>
                           {isOut ? (
-                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                            <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
                               OUT (Eliminated)
                             </span>
                           ) : isFirst ? (
-                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">
+                            <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">
                               Leader
                             </span>
                           ) : null}
@@ -1719,9 +1707,9 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                     </div>
 
                     {/* Right: Round Delta + Total Score */}
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 sm:gap-4">
                       <span
-                        className={`px-2.5 py-1 rounded-md text-xs font-black ${
+                        className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-black ${
                           isOut
                             ? 'bg-slate-100 text-slate-400 border border-slate-200'
                             : delta > 0
@@ -1734,11 +1722,11 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
                         {isOut ? 'OUT' : delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : '0'} pts
                       </span>
 
-                      <div className="text-right min-w-[100px]">
-                        <span className={`text-xl md:text-2xl font-black ${isOut ? 'text-slate-400' : 'text-slate-900'}`}>
+                      <div className="text-right min-w-[120px] sm:min-w-[140px]">
+                        <span className={`text-2xl sm:text-3xl md:text-4xl font-black ${isOut ? 'text-slate-400' : 'text-slate-900'}`}>
                           {team.score.toLocaleString()}
                         </span>
-                        <span className="text-xs font-bold text-slate-400 ml-1">pts</span>
+                        <span className="text-xs sm:text-sm font-bold text-slate-400 ml-1.5">pts</span>
                       </div>
                     </div>
                   </div>
@@ -1747,11 +1735,11 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
             </div>
 
             {/* Bottom Actions: Next Question */}
-            <div className="max-w-4xl mx-auto w-full pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
+            <div className="max-w-6xl mx-auto w-full pt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
               <button
                 type="button"
                 onClick={skipToAnswerEntry}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs"
+                className="px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-bold shadow-2xs cursor-pointer"
                 title="Re-open answer entry if you need to correct a choice"
               >
                 ↺ Review / Correct Answers
@@ -1760,7 +1748,7 @@ export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
               <button
                 type="button"
                 onClick={handleProceedToNextRound}
-                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer ml-auto"
+                className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm sm:text-base rounded-2xl shadow-lg transition-all flex items-center gap-2 cursor-pointer ml-auto hover:scale-[1.01]"
               >
                 <span>▶</span>
                 <span>Next Question (Question #{roundNumber + 1}) →</span>

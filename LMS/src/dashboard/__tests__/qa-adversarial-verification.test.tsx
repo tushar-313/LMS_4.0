@@ -27,6 +27,7 @@ import {
 import {
   loadQuestions,
   deriveUsedQuestionIdsFromState,
+  getUnusedQuestions,
 } from '../../questions/question-bank'
 import { parseQuestionCSV } from '../../questions/csv-parser'
 import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
@@ -266,20 +267,40 @@ describe('LMS 4.0 QA & Adversarial Test Suite', () => {
         timestamp: '2026-10-19T10:00:00.000Z',
       }).state
 
-      // Skip the question
+      // Skip the question BEFORE displaying it to audience
       const skipRes = applyAction(state, {
         type: ActionType.SkipQuestion,
         timestamp: '2026-10-19T10:00:05.000Z',
       })
       expect(skipRes.success).toBe(true)
 
-      // Verify deriveUsedQuestionIdsFromState detects the skipped question from event history
-      const usedIds = deriveUsedQuestionIdsFromState(skipRes.state)
-      expect(usedIds).toContain(sampleQuestion.id)
+      // Question was NOT displayed to audience: deriveUsedQuestionIdsFromState must NOT mark it as used
+      const usedIdsBeforeDisplay = deriveUsedQuestionIdsFromState(skipRes.state)
+      expect(usedIdsBeforeDisplay).not.toContain(sampleQuestion.id)
 
-      // Future question selection must not select the skipped question
-      const updatedBank = { ...bank, usedQuestionIds: usedIds }
-      expect(updatedBank.usedQuestionIds).toContain(sampleQuestion.id)
+      // Question remains available in the bank for future turns
+      const updatedBank = { ...bank, usedQuestionIds: usedIdsBeforeDisplay }
+      const unusedQuestions = getUnusedQuestions(updatedBank)
+      expect(unusedQuestions.some((q) => q.id === sampleQuestion.id)).toBe(true)
+
+      // Conversely, if a question WAS displayed to the audience and THEN skipped, it IS counted as used
+      let stateDisplayed = createInitialState({ teamCount: 3, membersPerTeam: 2 })
+      stateDisplayed = applyAction(stateDisplayed, { type: ActionType.StartGame, timestamp: '2026-10-19T10:00:00.000Z' }).state
+      stateDisplayed = applyAction(stateDisplayed, { type: ActionType.StartTurn, timestamp: '2026-10-19T10:00:00.000Z' }).state
+      stateDisplayed = applyAction(stateDisplayed, {
+        type: ActionType.AssignQuestion,
+        questionId: sampleQuestion.id,
+        timestamp: '2026-10-19T10:00:00.000Z',
+      }).state
+      stateDisplayed = applyAction(stateDisplayed, {
+        type: ActionType.DisplayQuestion,
+        timestamp: '2026-10-19T10:00:01.000Z',
+      }).state
+      const skipDisplayedRes = applyAction(stateDisplayed, {
+        type: ActionType.SkipQuestion,
+        timestamp: '2026-10-19T10:00:05.000Z',
+      })
+      expect(deriveUsedQuestionIdsFromState(skipDisplayedRes.state)).toContain(sampleQuestion.id)
     })
   })
 

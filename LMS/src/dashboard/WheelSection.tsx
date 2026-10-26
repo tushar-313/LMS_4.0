@@ -100,28 +100,6 @@ function playBoundaryTensionSound() {
   } catch {}
 }
 
-function playSlippedSound() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.type = 'square'
-    osc.frequency.setValueAtTime(450, ctx.currentTime)
-    osc.frequency.exponentialRampToValueAtTime(950, ctx.currentTime + 0.03)
-    osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.08)
-    gain.gain.setValueAtTime(0.22, ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08)
-    osc.connect(gain)
-    gain.connect(ctx.destination)
-    osc.start()
-    osc.stop(ctx.currentTime + 0.08)
-  } catch {}
-}
-
 function playFinishSound() {
   try {
     const AudioCtx =
@@ -144,10 +122,10 @@ function playFinishSound() {
   } catch {}
 }
 
-// Delays matching fast -> slow -> more slow deceleration over 5.0 seconds
+// Delays matching fast -> slow -> nail-biting slow deceleration over 5.0 seconds
 const TICK_DELAYS = [
-  60, 120, 180, 240, 300, 360, 420, 480, 550, 620, 700, 780, 870, 960, 1060, 1170, 1290, 1420, 1560,
-  1720, 1900, 2100, 2320, 2560, 2820, 3110, 3430, 3780, 4170, 4590, 4920,
+  50, 100, 150, 200, 250, 310, 370, 440, 520, 610, 710, 820, 940, 1070, 1210,
+  1360, 1530, 1720, 1930, 2160, 2420, 2710, 3030, 3390, 3790, 4230, 4680,
 ]
 
 interface WheelSectionProps {
@@ -315,7 +293,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     const safeIndex = victimIndex >= 0 ? victimIndex : 0
     const victimGrad = (SLICE_GRADIENTS[safeIndex % SLICE_GRADIENTS.length] ?? SLICE_GRADIENTS[0]) as SliceGradient
     const sliceAngle = 360 / N
-    const landingFraction = N > 1 ? 0.22 : 0.5
+    // Landing position comfortably inside victim's slice
+    const landingFraction = 0.22 + Math.random() * 0.56
     const stopAngle = (safeIndex + landingFraction) * sliceAngle
 
     const targetOffset = (360 - stopAngle + 360) % 360
@@ -324,58 +303,62 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     if (additional <= 0) {
       additional += 360
     }
-    // Spin 8 full revolutions (2880 deg) + additional degrees
-    const finalRotation = wheelRotation + 8 * 360 + additional
 
-    // Determine whether this spin features boundary suspense
-    const willTease =
-      aliveMembers.length >= 2 &&
-      (suspenseMode === 'always' || (suspenseMode === 'auto' && Math.random() < 0.45))
+    // Completely random number of full revolutions (7, 8, or 9 full 360 deg spins)
+    const extraSpins = 7 + Math.floor(Math.random() * 3)
+    const finalRotation = wheelRotation + extraSpins * 360 + additional
 
-    if (willTease) {
-      // Land right on the boundary dividing line between previous slice and victim:
-      // landingFraction * sliceAngle before stopAngle lands right on the boundary divider
-      const boundaryRotation = finalRotation - landingFraction * sliceAngle + 0.5
+    // In ~40% of turns (for multi-member teams), tease at boundary divider between two members!
+    const isBoundarySuspense =
+      N > 1 &&
+      (suspenseMode === 'always' || (suspenseMode === 'auto' && Math.random() < 0.40))
 
-      // Phase 1: 0ms -> 4720ms: Smoothly decelerate until wheel is right on the boundary line
-      setTransitionDuration('4720ms')
-      setTransitionTiming('cubic-bezier(0.08, 0.9, 0.15, 1)')
+    if (isBoundarySuspense) {
+      // Randomly choose whether the wheel teeters from the left or right boundary divider!
+      const teeterDirection = Math.random() < 0.5 ? 'left' : 'right'
+      const boundaryDelta = teeterDirection === 'left'
+        ? -landingFraction * sliceAngle
+        : (1 - landingFraction) * sliceAngle
+      const boundaryRotation = finalRotation + boundaryDelta
+
+      // Phase 1: 0ms -> 4200ms: Smooth deceleration right to the boundary line between the two members
+      setTransitionDuration('4200ms')
+      setTransitionTiming('cubic-bezier(0.12, 0.90, 0.22, 1)')
       setWheelRotation(boundaryRotation)
 
       // Audio ticks leading up to the boundary
-      TICK_DELAYS.filter((d) => d <= 4300).forEach((delay) => {
+      TICK_DELAYS.filter((d) => d <= 4000).forEach((delay) => {
         const t = setTimeout(() => {
           playTickSound()
         }, delay)
         timeoutsRef.current.push(t)
       })
 
-      // Boundary tension sound as the wheel teeters on the boundary
+      // Boundary tension sound as the pointer hesitates right on the divider line
       const tensionTimer = setTimeout(() => {
         playBoundaryTensionSound()
-      }, 4400)
+      }, 4150)
       timeoutsRef.current.push(tensionTimer)
 
-      // Phase 2: In the very last milliseconds (4720ms -> 5000ms), slips past boundary into member and lights up arrow
-      const slipTimer = setTimeout(() => {
-        playSlippedSound()
-        setTransitionDuration('280ms')
-        setTransitionTiming('cubic-bezier(0.25, 1.25, 0.45, 1)')
+      // Phase 2: At 4350ms, a dramatic physical nudge left or right into the victim's slice!
+      const nudgeTimer = setTimeout(() => {
+        playTickSound()
+        setTransitionDuration('600ms')
+        setTransitionTiming('cubic-bezier(0.34, 1.45, 0.64, 1)')
         setWheelRotation(finalRotation)
-        setArrowGrad(victimGrad)
-      }, 4720)
-      timeoutsRef.current.push(slipTimer)
-    } else {
-      // Standard smooth deceleration over 5.0 seconds
-      setTransitionDuration('5000ms')
-      setTransitionTiming('cubic-bezier(0.12, 0.85, 0.18, 1)')
-      setWheelRotation(finalRotation)
+      }, 4350)
+      timeoutsRef.current.push(nudgeTimer)
 
-      // Arrow illuminates with the member's slice color as it decelerates in front of their name
+      // Arrow glows with victim's gradient as it snaps into place
       const lightTimer = setTimeout(() => {
         setArrowGrad(victimGrad)
-      }, 4600)
+      }, 4650)
       timeoutsRef.current.push(lightTimer)
+    } else {
+      // Standard smooth single-curve deceleration over 5.0 seconds
+      setTransitionDuration('5000ms')
+      setTransitionTiming('cubic-bezier(0.12, 0.94, 0.18, 1)')
+      setWheelRotation(finalRotation)
 
       TICK_DELAYS.forEach((delay) => {
         const t = setTimeout(() => {
@@ -383,9 +366,14 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
         }, delay)
         timeoutsRef.current.push(t)
       })
+
+      const lightTimer = setTimeout(() => {
+        setArrowGrad(victimGrad)
+      }, 4500)
+      timeoutsRef.current.push(lightTimer)
     }
 
-    // Land exactly at 5.0 seconds (5000ms) in both modes
+    // Land exactly at 5.0 seconds (5000ms)
     const finishTimeout = setTimeout(() => {
       setIsSpinning(false)
       setSelectedMember(victim)
@@ -561,7 +549,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 </text>
               </g>
 
-              {/* Subtle Pin Stud on boundary */}
+              {/* Brass/Gold Pin Stud on boundary */}
               <circle
                 cx={pinX}
                 cy={pinY}
@@ -939,31 +927,28 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
               />
             </g>
 
-            {/* Sleek Minimal Center Pivot Dot */}
+            {/* Center Pivot Dot with Gold Bezel */}
             <g className="drop-shadow-lg pointer-events-none">
-              {/* Outer chrome/gold pivot ring */}
               <circle
                 cx="200"
                 cy="200"
-                r="14"
+                r="13"
                 fill="url(#goldRimGradient)"
                 stroke="#ffffff"
                 strokeWidth="1.5"
               />
-              {/* Inner metallic jewel matching arrow/slice color */}
               <circle
                 cx="200"
                 cy="200"
-                r="9"
-                fill={arrowGrad ? arrowGrad.from : '#1e293b'}
+                r="8"
+                fill={arrowGrad ? arrowGrad.from : '#1e1b4b'}
                 stroke="rgba(255, 255, 255, 0.7)"
                 strokeWidth="1"
               />
-              {/* Specular Glint */}
               <circle
-                cx="197"
-                cy="197"
-                r="2.5"
+                cx="198"
+                cy="198"
+                r="2"
                 fill="#ffffff"
                 opacity="0.9"
               />

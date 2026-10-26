@@ -99,10 +99,10 @@ describe('Cross-Round Question Bank Sharing and Deduplication', () => {
   it('5. Syncs Round 1 event history to shared tracker ensuring no repeats', () => {
     const mockState = {
       eventHistory: [
-        { type: 'QUESTION_ASSIGNED', payload: { questionId: 'q_hist_1' } },
+        { type: 'QUESTION_REVEALED', payload: { questionId: 'q_hist_1' } },
         { type: 'PASS_QUESTION', payload: { questionId: 'q_hist_2' } },
         { type: 'SECOND_CHANCE', payload: { secondQuestionId: 'q_hist_3' } },
-        { type: 'SKIP_QUESTION', payload: { skippedQuestionId: 'q_hist_4' } },
+        { type: 'QUESTION_REVEALED', payload: { questionId: 'q_hist_4' } },
       ],
       currentTurn: { currentQuestionId: 'q_hist_5' },
     }

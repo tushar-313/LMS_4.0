@@ -188,7 +188,13 @@ export function useRound2State() {
       if (saved) {
         const parsed = JSON.parse(saved) as Round2State
         if (parsed.teams && parsed.teams.length === 5) {
-          return parsed
+          // If the saved state has old 30s default and is still idle/entering bids, upgrade to 45s default
+          const defaultSeconds = parsed.timerTotalSeconds === 30 ? 45 : (parsed.timerTotalSeconds || 45)
+          return {
+            ...parsed,
+            timerTotalSeconds: defaultSeconds,
+            timerRemainingSeconds: parsed.timerStatus === 'idle' ? defaultSeconds : parsed.timerRemainingSeconds,
+          }
         }
       }
     } catch {
@@ -198,19 +204,16 @@ export function useRound2State() {
     const teams = createInitialTeams()
     const allUsed = getAllUsedQuestionIds()
     const firstQ = pickNextQuestion(allUsed)
-    if (firstQ) {
-      recordRound2UsedQuestionIds([firstQ.id])
-    }
     return {
       roundNumber: 1,
       phase: 'ENTER_BIDS',
       questionRevealed: false,
       teams,
       currentQuestion: firstQ,
-      timerTotalSeconds: 30,
-      timerRemainingSeconds: 30,
+      timerTotalSeconds: 45,
+      timerRemainingSeconds: 45,
       timerStatus: 'idle',
-      usedQuestionIds: firstQ ? [firstQ.id] : [],
+      usedQuestionIds: [],
       history: [],
       selectedDomain: 'all',
       selectedDifficulty: 'all',
@@ -232,11 +235,9 @@ export function useRound2State() {
               prev.selectedDifficulty,
             )
             if (nextQ) {
-              recordRound2UsedQuestionIds([nextQ.id])
               return {
                 ...prev,
                 currentQuestion: nextQ,
-                usedQuestionIds: [...prev.usedQuestionIds, nextQ.id],
               }
             }
           }
@@ -453,13 +454,22 @@ export function useRound2State() {
   }, [])
 
   const displayQuestion = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      questionRevealed: true,
-      phase: 'QUESTION_ACTIVE',
-      timerRemainingSeconds: prev.timerTotalSeconds,
-      timerStatus: 'running',
-    }))
+    setState((prev) => {
+      const qId = prev.currentQuestion?.id
+      if (qId) {
+        recordRound2UsedQuestionIds([qId])
+      }
+      return {
+        ...prev,
+        questionRevealed: true,
+        phase: 'QUESTION_ACTIVE',
+        timerRemainingSeconds: prev.timerTotalSeconds,
+        timerStatus: 'running',
+        usedQuestionIds: qId && !prev.usedQuestionIds.includes(qId)
+          ? [...prev.usedQuestionIds, qId]
+          : prev.usedQuestionIds,
+      }
+    })
   }, [])
 
   const hideQuestion = useCallback(() => {
@@ -617,9 +627,6 @@ export function useRound2State() {
         prev.selectedDomain,
         prev.selectedDifficulty,
       )
-      if (nextQ) {
-        recordRound2UsedQuestionIds([nextQ.id])
-      }
 
       const resetTeams = prev.teams.map((t) => ({
         ...t,
@@ -637,7 +644,6 @@ export function useRound2State() {
         currentQuestion: nextQ,
         timerRemainingSeconds: prev.timerTotalSeconds,
         timerStatus: 'idle',
-        usedQuestionIds: nextQ ? [...prev.usedQuestionIds, nextQ.id] : prev.usedQuestionIds,
       }
     })
   }, [])
@@ -645,33 +651,28 @@ export function useRound2State() {
   const changeQuestionFilter = useCallback((domain: string, difficulty: string) => {
     setState((prev) => {
       const nextQ = pickNextQuestion(prev.usedQuestionIds, domain, difficulty)
-      if (nextQ) {
-        recordRound2UsedQuestionIds([nextQ.id])
-      }
       return {
         ...prev,
         selectedDomain: domain,
         selectedDifficulty: difficulty,
         currentQuestion: nextQ ?? prev.currentQuestion,
-        usedQuestionIds: nextQ ? [...prev.usedQuestionIds, nextQ.id] : prev.usedQuestionIds,
       }
     })
   }, [])
 
   const swapCurrentQuestion = useCallback(() => {
     setState((prev) => {
+      const excluded = prev.currentQuestion
+        ? [...prev.usedQuestionIds, prev.currentQuestion.id]
+        : prev.usedQuestionIds
       const nextQ = pickNextQuestion(
-        prev.usedQuestionIds,
+        excluded,
         prev.selectedDomain,
         prev.selectedDifficulty,
       )
-      if (nextQ) {
-        recordRound2UsedQuestionIds([nextQ.id])
-      }
       return {
         ...prev,
         currentQuestion: nextQ ?? prev.currentQuestion,
-        usedQuestionIds: nextQ ? [...prev.usedQuestionIds, nextQ.id] : prev.usedQuestionIds,
       }
     })
   }, [])
@@ -680,19 +681,16 @@ export function useRound2State() {
     const teams = createInitialTeams()
     const allUsed = getAllUsedQuestionIds()
     const firstQ = pickNextQuestion(allUsed)
-    if (firstQ) {
-      recordRound2UsedQuestionIds([firstQ.id])
-    }
     const fresh: Round2State = {
       roundNumber: 1,
       phase: 'ENTER_BIDS',
       questionRevealed: false,
       teams,
       currentQuestion: firstQ,
-      timerTotalSeconds: 30,
-      timerRemainingSeconds: 30,
+      timerTotalSeconds: 45,
+      timerRemainingSeconds: 45,
       timerStatus: 'idle',
-      usedQuestionIds: firstQ ? [firstQ.id] : [],
+      usedQuestionIds: [],
       history: [],
       selectedDomain: 'all',
       selectedDifficulty: 'all',

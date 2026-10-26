@@ -43,7 +43,7 @@ describe('Round 2 Bidding & Points Arena', () => {
 
     // Step 1: Bidding is active before displaying question (question text & options are hidden)
     expect(screen.getByText(/Bidding Phase \(Confidential \/ Hidden\)/i)).toBeInTheDocument()
-    expect(screen.queryByText('30s')).not.toBeInTheDocument()
+    expect(screen.queryByText('45s')).not.toBeInTheDocument()
 
     // Step 2: Host clicks Display Question & Start Timer
     const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
@@ -51,7 +51,7 @@ describe('Round 2 Bidding & Points Arena', () => {
     fireEvent.click(displayBtn)
 
     // Step 3: Question is revealed WITH options A, B, C, D and Timer (Round 1 style, without SOLVING TIME or seconds remaining)
-    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.getByText('45s')).toBeInTheDocument()
     expect(screen.queryByText(/SOLVING TIME/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/seconds remaining/i)).not.toBeInTheDocument()
     expect(screen.getAllByText('A').length).toBeGreaterThan(0)
@@ -86,7 +86,7 @@ describe('Round 2 Bidding & Points Arena', () => {
     const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
     fireEvent.click(displayBtn)
 
-    expect(screen.getByText('30s')).toBeInTheDocument()
+    expect(screen.getByText('45s')).toBeInTheDocument()
     expect(screen.queryByText(/SOLVING TIME/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/seconds remaining/i)).not.toBeInTheDocument()
     expect(screen.getByText('A')).toBeInTheDocument()
@@ -296,9 +296,9 @@ describe('Round 2 Bidding & Points Arena', () => {
     const displayBtn = screen.getByRole('button', { name: /display question & start timer/i })
     fireEvent.click(displayBtn)
 
-    // Advance timer by 26s (from 30s to 4s)
+    // Advance timer by 41s (from 45s to 4s)
     act(() => {
-      vi.advanceTimersByTime(26000)
+      vi.advanceTimersByTime(41000)
     })
 
     // Verify audio countdown tick was triggered for final seconds

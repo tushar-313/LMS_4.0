@@ -201,6 +201,13 @@ describe('Full LMS 4.0 Tournament Simulation (20 Teams, 10 Rounds, 5 Domains, 2 
           expect(res.success).toBe(true)
           state = res.state
 
+          res = applyAction(state, {
+            type: ActionType.DisplayQuestion,
+            timestamp: new Date().toISOString(),
+          })
+          expect(res.success).toBe(true)
+          state = res.state
+
           // Host clicks Skip Question
           res = applyAction(state, {
             type: ActionType.SkipQuestion,

@@ -209,7 +209,7 @@ describe('Question Bank Manager', () => {
     const dummyState = {
       eventHistory: [
         {
-          type: 'question_assigned',
+          type: 'question_revealed',
           payload: { questionId: q1.id },
         },
       ],

@@ -560,7 +560,7 @@ describe('Complete LMS 4.0 Tournament E2E (20 Teams -> 5 Finalists -> 10 Round 2
       fireEvent.click(displayQuestionBtn)
 
       // ── PHASE 2: QUESTION ACTIVE & TIMER CONTROLS ──
-      expect(screen.getByText('30s')).toBeInTheDocument()
+      expect(screen.getByText('45s')).toBeInTheDocument()
 
       // Pause timer
       const pauseBtn = screen.getByRole('button', { name: /pause/i })

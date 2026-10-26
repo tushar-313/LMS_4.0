@@ -267,40 +267,56 @@ export function findQuestionById(
 
 /**
  * Extracts all used question IDs from a GameState's event history and active turn.
+ * IMPORTANT: In LMS 4.0, a question is ONLY marked as used AFTER it has been displayed
+ * to the audience. Staging a question in PreQuestion, changing/re-picking it before display,
+ * or skipping a turn/question before display does NOT mark the question as used.
  */
 export function deriveUsedQuestionIdsFromState(state: {
   eventHistory: readonly { type: string; payload?: Record<string, unknown> }[]
-  currentTurn?: { currentQuestionId?: QuestionId | null } | null
+  currentTurn?: {
+    currentQuestionId?: QuestionId | null
+    secondQuestionId?: QuestionId | null
+    activeQuestionIndex?: number
+    questionRevealed?: boolean
+  } | null
 }): string[] {
   const ids = new Set<string>()
 
-  // 1. From event history
+  // 1. From event history: ONLY events where the question was actually displayed/revealed to the audience or answered
   for (const event of state.eventHistory) {
-    if (event.payload) {
-      if (typeof event.payload.questionId === 'string') {
+    if (!event.payload) continue
+
+    const typeLower = (event.type || '').toLowerCase()
+    const isDisplayOrAnswerEvent =
+      typeLower === 'question_revealed' ||
+      typeLower === 'question_answered' ||
+      typeLower === 'question_passed' ||
+      typeLower === 'pass_question' ||
+      typeLower === 'second_chance' ||
+      typeLower === 'second_chance_granted'
+
+    if (isDisplayOrAnswerEvent) {
+      if (typeof event.payload.questionId === 'string' && event.payload.questionId) {
         ids.add(event.payload.questionId)
       }
-      if (typeof event.payload.firstQuestionId === 'string') {
+      if (typeof event.payload.chosenQuestionId === 'string' && event.payload.chosenQuestionId) {
+        ids.add(event.payload.chosenQuestionId)
+      }
+      if (typeof event.payload.firstQuestionId === 'string' && event.payload.firstQuestionId) {
         ids.add(event.payload.firstQuestionId)
       }
-      if (typeof event.payload.secondQuestionId === 'string') {
+      if (typeof event.payload.secondQuestionId === 'string' && event.payload.secondQuestionId) {
         ids.add(event.payload.secondQuestionId)
-      }
-      if (typeof event.payload.skippedQuestionId === 'string') {
-        ids.add(event.payload.skippedQuestionId)
-      }
-      if (typeof event.payload.nextQuestionId === 'string') {
-        ids.add(event.payload.nextQuestionId)
       }
     }
   }
 
-  // 2. From current active turn
+  // 2. From current active turn: the currently assigned/staged question(s) are held in-use while the turn is active
   if (state.currentTurn?.currentQuestionId) {
     ids.add(state.currentTurn.currentQuestionId)
   }
-  if ((state.currentTurn as any)?.secondQuestionId) {
-    ids.add((state.currentTurn as any).secondQuestionId)
+  if (state.currentTurn?.secondQuestionId) {
+    ids.add(state.currentTurn.secondQuestionId)
   }
 
   return Array.from(ids)
@@ -313,14 +329,19 @@ export function syncUsedQuestionsFromGameState(
   bank: QuestionBankState,
   state: {
     eventHistory: readonly { type: string; payload?: Record<string, unknown> }[]
-    currentTurn?: { currentQuestionId?: QuestionId | null } | null
+    currentTurn?: {
+      currentQuestionId?: QuestionId | null
+      secondQuestionId?: QuestionId | null
+      activeQuestionIndex?: number
+      questionRevealed?: boolean
+    } | null
   },
 ): QuestionBankState {
   const stateUsedIds = deriveUsedQuestionIdsFromState(state)
-  const combined = new Set([...bank.usedQuestionIds, ...stateUsedIds])
   return {
     ...bank,
-    usedQuestionIds: Array.from(combined),
+    usedQuestionIds: stateUsedIds,
   }
 }
+
 
