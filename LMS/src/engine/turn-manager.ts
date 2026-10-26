@@ -100,9 +100,11 @@ export function isValidPhaseTransition(
  * Must be Active, Alive (at least 1 non-eliminated member), and not Qualified.
  */
 export function getTurnEligibleTeams(state: GameState): Team[] {
-  return state.teams.filter(
-    (t) => t.status === TeamStatus.Active && isTeamAlive(t),
-  )
+  return state.teams.filter((t) => {
+    const s = (t.status || '').toLowerCase()
+    if (s === TeamStatus.Eliminated.toLowerCase() || s === 'eliminated') return false
+    return isTeamAlive(t)
+  })
 }
 
 /**
@@ -166,10 +168,10 @@ export function startTurn(
 
   if (preferredTeamId) {
     const team = state.teams.find((t) => t.id === preferredTeamId)
-    if (!team || team.status !== TeamStatus.Active || !isTeamAlive(team)) {
+    if (!team || !isTeamAlive(team)) {
       return {
         success: false,
-        error: `Team "${preferredTeamId}" is not eligible to take a turn.`,
+        error: `Team "${preferredTeamId}" has all members eliminated and cannot take a turn.`,
       }
     }
     targetTeamId = preferredTeamId
@@ -185,6 +187,14 @@ export function startTurn(
     }
     targetTeamId = next.teamId
     targetIndex = next.teamIndex
+  }
+
+  const activeTeamCheck = state.teams.find((t) => t.id === targetTeamId)
+  if (!activeTeamCheck || !isTeamAlive(activeTeamCheck)) {
+    return {
+      success: false,
+      error: `Cannot start turn for team "${targetTeamId}": all members are eliminated.`,
+    }
   }
 
   const turnNumber = (state.currentTurn?.turnNumber ?? 0) + 1

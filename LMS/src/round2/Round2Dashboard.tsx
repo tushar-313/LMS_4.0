@@ -14,10 +14,21 @@
  * - Step 4: Live Leaderboard (clean podium rankings, score changes, recap, and next question).
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRound2State } from './useRound2State'
-import type { OptionLetter } from './types'
+import { type OptionLetter, isRound2TeamOut, isMemberEliminated } from './types'
 import { timerAudio } from '../dashboard/timer-audio'
+import { WheelSection } from '../dashboard/WheelSection'
+import {
+  GamePhase,
+  TurnPhase,
+  TimerStatus,
+  QuestionDomain,
+  QuestionDifficulty,
+  TeamStatus,
+  MemberStatus,
+} from '../engine/types'
+import type { GameState, Team, TeamId, MemberId } from '../engine/types'
 
 const DOMAIN_OPTIONS = [
   { id: 'all', code: 'all', label: 'All Domains' },
@@ -130,7 +141,13 @@ const Round2TopTimerBanner: React.FC<Round2TopTimerBannerProps> = ({
   )
 }
 
-export const Round2Dashboard: React.FC = () => {
+export interface Round2DashboardProps {
+  initialRosterConfig?: boolean
+}
+
+export const Round2Dashboard: React.FC<Round2DashboardProps> = ({
+  initialRosterConfig = true,
+}) => {
   const {
     state,
     displayQuestion,
@@ -145,6 +162,9 @@ export const Round2Dashboard: React.FC = () => {
     resumeTimer,
     skipToAnswerEntry,
     setTeamChosenOption,
+    eliminateMember,
+    toggleMemberElimination,
+    toggleTeamElimination,
     revealAnswersAndCalculateScores,
     proceedToLeaderboard,
     proceedToNextRound,
@@ -153,12 +173,14 @@ export const Round2Dashboard: React.FC = () => {
     resetRound2,
   } = useRound2State()
 
-  const [isEditingRoster, setIsEditingRoster] = useState(true)
+  const [isEditingRoster, setIsEditingRoster] = useState(initialRosterConfig)
   const [showConfidentialAnswer, setShowConfidentialAnswer] = useState(false)
   const [showHistoryModal, setShowHistoryModal] = useState(false)
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false)
   const [isControlsExpanded, setIsControlsExpanded] = useState(false)
   const [isFullScreen, setIsFullScreen] = useState(false)
+  const [activeWheelTeamId, setActiveWheelTeamId] = useState<string | null>(null)
+  const [eliminatedInThisRound, setEliminatedInThisRound] = useState<Record<string, string>>({})
   const controlsRef = useRef<HTMLDivElement>(null)
 
   const handleStartRoundFromRoster = useCallback(() => {
@@ -194,14 +216,15 @@ export const Round2Dashboard: React.FC = () => {
       const rawR1 = localStorage.getItem('lms4_round1_qualified_teams')
       if (rawR1) {
         const parsed = JSON.parse(rawR1)
-        if (Array.isArray(parsed) && parsed.length >= 5) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           parsed.slice(0, 5).forEach((t, idx) => {
             const teamId = state.teams[idx]?.id || `r2_team_${idx + 1}`
             const teamName = t.name || `Team ${idx + 1}`
             const members = Array.isArray(t.members) && t.members.length > 0
               ? t.members.slice(0, 4)
               : [`${teamName} - Member 1`, `${teamName} - Member 2`, `${teamName} - Member 3`, `${teamName} - Member 4`]
-            setTeamRoster(teamId, teamName, members)
+            const eliminatedMembers = Array.isArray(t.eliminatedMembers) ? t.eliminatedMembers : []
+            setTeamRoster(teamId, teamName, members, eliminatedMembers)
           })
         }
       }
@@ -219,7 +242,7 @@ export const Round2Dashboard: React.FC = () => {
         `${defaultName} - Member 3`,
         `${defaultName} - Member 4`,
       ]
-      setTeamRoster(t.id, defaultName, defaultMembers)
+      setTeamRoster(t.id, defaultName, defaultMembers, [])
     })
   }, [state.teams, setTeamRoster])
 
@@ -359,12 +382,360 @@ export const Round2Dashboard: React.FC = () => {
     }
   }, [revealAnswersAndCalculateScores, teams, currentQuestion])
 
-  // Sort teams for leaderboard by score descending
-  const sortedTeams = [...teams].sort((a, b) => b.score - a.score)
+  // Active (non-eliminated) teams
+  const activeTeams = teams.filter((t) => !isRound2TeamOut(t))
 
-  const allBidsEntered = teams.every((t) => t.currentBid > 0)
-  const totalBiddedPoints = teams.reduce((acc, t) => acc + t.currentBid, 0)
-  const allAnswersSelected = teams.every((t) => t.chosenOption !== null)
+  // Teams whose answer was incorrect on the current question
+  const wrongTeams = teams.filter((t) => !isRound2TeamOut(t) && t.isCorrect === false)
+
+  const teamsNeedingElimination = wrongTeams.filter((t) => {
+    if (eliminatedInThisRound[t.id]) return false
+    const validMembers = (t.members || []).filter((m) => m && m.trim().length > 0)
+    const alive = validMembers.filter((m) => !isMemberEliminated(t.eliminatedMembers, m))
+    return alive.length > 0
+  })
+
+  const wheelTeam = teams.find((t) => t.id === activeWheelTeamId) || null
+
+  const synthTeam: Team | null = useMemo(() => {
+    if (!wheelTeam) return null
+    const validMembers =
+      wheelTeam.members && wheelTeam.members.length > 0
+        ? wheelTeam.members
+        : [
+            `${wheelTeam.name} - Member 1`,
+            `${wheelTeam.name} - Member 2`,
+            `${wheelTeam.name} - Member 3`,
+            `${wheelTeam.name} - Member 4`,
+          ]
+
+    return {
+      id: wheelTeam.id as TeamId,
+      name: wheelTeam.name,
+      members: validMembers.map((mName, mIdx) => ({
+        id: `m_${wheelTeam.id}_${mIdx}` as MemberId,
+        name: mName,
+        teamId: wheelTeam.id as TeamId,
+        status: isMemberEliminated(wheelTeam.eliminatedMembers, mName)
+          ? MemberStatus.Eliminated
+          : MemberStatus.Active,
+        eliminationCount: isMemberEliminated(wheelTeam.eliminatedMembers, mName) ? 1 : 0,
+        revivalCount: 0,
+      })),
+      status: isRound2TeamOut(wheelTeam) ? TeamStatus.Eliminated : TeamStatus.Active,
+      eliminatedMemberCount: wheelTeam.eliminatedMembers?.length ?? 0,
+      consecutiveWrongAnswers: 0,
+      secondChanceAvailable: false,
+    } as Team
+  }, [wheelTeam])
+
+  const synthState: GameState = useMemo(() => {
+    return {
+      gameId: `round2_q${roundNumber}`,
+      phase: GamePhase.Round1,
+      teams: synthTeam ? [synthTeam] : [],
+      currentTurn: {
+        turnNumber: roundNumber,
+        activeTeamId: synthTeam?.id ?? ('none' as TeamId),
+        phase: TurnPhase.QuestionActive,
+        activeQuestionIndex: 1,
+        questionState: {
+          questionId: 'r2_q' as any,
+          difficulty: QuestionDifficulty.Medium,
+          domain: QuestionDomain.CPDSA,
+          text: currentQuestion?.questionText ?? '',
+          answer: currentQuestion?.correctOption ?? '',
+          revealed: true,
+          timeAllocatedSeconds: 30,
+          timeRemainingSeconds: 0,
+          timerStatus: TimerStatus.Expired,
+        },
+        isPassedTurn: false,
+        secondChanceUsed: true,
+      },
+      settings: {} as any,
+      usedQuestionIds: [],
+    } as unknown as GameState
+  }, [synthTeam, roundNumber, currentQuestion])
+
+  const handleConfirmWheelElimination = useCallback(
+    (memberId: string) => {
+      if (!wheelTeam || !synthTeam) return
+      const targetMember = synthTeam.members.find((m) => m.id === memberId)
+      const memberName = targetMember ? targetMember.name : synthTeam.members[0]?.name
+      if (memberName) {
+        eliminateMember(wheelTeam.id, memberName)
+        setEliminatedInThisRound((prev) => ({ ...prev, [wheelTeam.id]: memberName }))
+      }
+    },
+    [wheelTeam, synthTeam, eliminateMember],
+  )
+
+  const handleNextWheelTeamOrDone = useCallback(() => {
+    // Find next wrong team needing elimination
+    const nextTeam = wrongTeams.find((t) => {
+      if (t.id === activeWheelTeamId) return false
+      if (eliminatedInThisRound[t.id]) return false
+      const validMembers = (t.members || []).filter((m) => m && m.trim().length > 0)
+      const alive = validMembers.filter((m) => !isMemberEliminated(t.eliminatedMembers, m))
+      return alive.length > 0
+    })
+
+    if (nextTeam) {
+      setActiveWheelTeamId(nextTeam.id)
+    } else {
+      setActiveWheelTeamId(null)
+    }
+  }, [wrongTeams, activeWheelTeamId, eliminatedInThisRound])
+
+  const handleNoEliminationRound2 = useCallback(() => {
+    if (!wheelTeam) return
+    setEliminatedInThisRound((prev) => ({ ...prev, [wheelTeam.id]: 'NONE' }))
+    handleNextWheelTeamOrDone()
+  }, [wheelTeam, handleNextWheelTeamOrDone])
+
+  const nextTeamWaiting = wrongTeams.find((t) => {
+    if (t.id === activeWheelTeamId) return false
+    if (eliminatedInThisRound[t.id]) return false
+    const validMembers = (t.members || []).filter((m) => m && m.trim().length > 0)
+    const alive = validMembers.filter((m) => !isMemberEliminated(t.eliminatedMembers, m))
+    return alive.length > 0
+  })
+
+  const completeTurnButtonLabel = nextTeamWaiting
+    ? `Next: ${nextTeamWaiting.name} Elimination →`
+    : 'Done • Back to Dashboard →'
+
+  const handleProceedToNextRound = useCallback(() => {
+    setEliminatedInThisRound({})
+    setActiveWheelTeamId(null)
+    proceedToNextRound()
+  }, [proceedToNextRound])
+
+  // Sort teams for leaderboard: active teams by score descending first, eliminated teams at the bottom
+  const sortedTeams = [...teams].sort((a, b) => {
+    const aOut = isRound2TeamOut(a)
+    const bOut = isRound2TeamOut(b)
+    if (aOut && !bOut) return 1
+    if (!aOut && bOut) return -1
+    return b.score - a.score
+  })
+
+  const allBidsEntered = activeTeams.length > 0 && activeTeams.every((t) => t.currentBid > 0)
+  const totalBiddedPoints = activeTeams.reduce((acc, t) => acc + t.currentBid, 0)
+  const allAnswersSelected = activeTeams.length > 0
+    ? activeTeams.every((t) => t.chosenOption !== null)
+    : true
+
+  if (isEditingRoster) {
+    return (
+      <div className="fixed inset-0 w-screen h-screen z-50 bg-slate-100 flex flex-col justify-between overflow-y-auto p-3 sm:p-5 lg:p-6 font-sans select-none animate-in fade-in duration-150">
+        <div className="w-full max-w-[1550px] mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sm:p-5 flex flex-col justify-between flex-1 min-h-0 space-y-4">
+          {/* Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div className="flex items-center gap-3">
+              <a
+                href="/"
+                className="p-1.5 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 shadow-2xs"
+                title="Return to Round 1 Dashboard"
+              >
+                <span>←</span>
+                <span>Round 1</span>
+              </a>
+              <div>
+                <span className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                  <span>👥</span> Configure 5 Team Names & Member Rosters (Round 2)
+                </span>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Enter team names and all 4 members per team. Names appear during bidding, solving, answer verification, and leaderboard standings.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleImportRound1Teams}
+                className="px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer flex items-center gap-1"
+                title="Import Qualified 5 Teams & Members from Round 1"
+              >
+                <span>📥</span> Import from Round 1
+              </button>
+              <button
+                type="button"
+                onClick={handleResetRound2Roster}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer flex items-center gap-1"
+                title="Restore default team roster"
+              >
+                <span>⚡</span> Restore Defaults
+              </button>
+              <button
+                type="button"
+                onClick={handleStartRoundFromRoster}
+                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold shadow-2xs hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+                title="Done editing, start round in full screen"
+                aria-label="Done • Start Round 2"
+              >
+                <span>🚀</span>
+                <span>Done • Start Round 2 →</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 5-Team Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 flex-1 min-h-0">
+            {teams.map((t, idx) => {
+              const isOut = isRound2TeamOut(t)
+              return (
+                <div
+                  key={t.id}
+                  className={`p-3.5 border rounded-xl space-y-2.5 shadow-2xs transition-all flex flex-col justify-between ${
+                    isOut
+                      ? 'bg-rose-50/40 border-rose-200'
+                      : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    {/* Header: Team # & Eliminate button */}
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-mono font-black" style={{ color: t.color }}>
+                          Team #{idx + 1}
+                        </span>
+                        {isOut && (
+                          <span className="text-[9px] font-black uppercase text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200">
+                            OUT
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleTeamElimination(t.id)}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded border transition-colors cursor-pointer ${
+                          isOut
+                            ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                            : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                        }`}
+                        title={isOut ? 'Revive this team' : 'Eliminate this team'}
+                      >
+                        {isOut ? '↺ Revive Team' : '⛔ Eliminate Team'}
+                      </button>
+                    </div>
+
+                    {/* Team Name */}
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
+                        Team Name:
+                      </label>
+                      <div className="relative flex items-center">
+                        <input
+                          type="text"
+                          aria-label={`Team ${idx + 1} Name`}
+                          value={t.name}
+                          onChange={(e) => setTeamName(t.id, e.target.value)}
+                          className="w-full px-2.5 py-1.5 pr-6 bg-slate-50 border border-slate-300 rounded text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                          placeholder={`Team ${idx + 1}`}
+                        />
+                        {Boolean(t.name) && (
+                          <button
+                            type="button"
+                            onClick={() => setTeamName(t.id, '')}
+                            className="absolute right-1.5 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
+                            title="Clear team name"
+                            aria-label="Clear"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Members List */}
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                          Members (4):
+                        </label>
+                        <span className="text-[9px] font-bold text-slate-400">
+                          {t.eliminatedMembers?.length ?? 0}/4 out
+                        </span>
+                      </div>
+                      {[0, 1, 2, 3].map((mIdx) => {
+                        const memberName = t.members?.[mIdx] ?? ''
+                        const isMOut = Boolean(memberName && isMemberEliminated(t.eliminatedMembers, memberName))
+                        return (
+                          <div key={mIdx} className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-slate-400 font-mono w-3 shrink-0">
+                              {mIdx + 1}
+                            </span>
+                            <div className="relative flex-1 flex items-center">
+                              <input
+                                type="text"
+                                aria-label={`Team ${idx + 1} Member ${mIdx + 1}`}
+                                value={memberName}
+                                onChange={(e) => setTeamMemberName(t.id, mIdx, e.target.value)}
+                                className={`w-full px-2 py-1 pr-5 border rounded text-[11px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs ${
+                                  isMOut
+                                    ? 'bg-rose-50/60 border-rose-200 text-rose-700 line-through'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                                }`}
+                                placeholder={`Member ${mIdx + 1}`}
+                              />
+                              {Boolean(memberName) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTeamMemberName(t.id, mIdx, '')}
+                                  className="absolute right-1 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
+                                  title="Clear member name"
+                                  aria-label="Clear"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                            {Boolean(memberName) && (
+                              <button
+                                type="button"
+                                onClick={() => toggleMemberElimination(t.id, memberName)}
+                                className={`px-2 py-1 rounded text-[10px] font-bold border transition-all cursor-pointer shrink-0 ${
+                                  isMOut
+                                    ? 'bg-rose-100 text-rose-700 border-rose-300 hover:bg-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                }`}
+                                title={isMOut ? `Revive ${memberName}` : `Eliminate ${memberName}`}
+                              >
+                                {isMOut ? '💀 Out' : '✓ Alive'}
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Bottom Bar */}
+          <div className="pt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
+            <span className="text-xs sm:text-sm text-slate-700 font-bold">
+              5 participating teams configured with 1,000 baseline points each.
+            </span>
+            <button
+              type="button"
+              onClick={handleStartRoundFromRoster}
+              className="px-7 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm sm:text-base rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto"
+              title="Start Round 2 in Full Screen presentation mode"
+            >
+              <span>🚀</span>
+              <span>Start Round 2 →</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -463,6 +834,8 @@ export const Round2Dashboard: React.FC = () => {
                     )
                   ) {
                     resetRound2()
+                    setEliminatedInThisRound({})
+                    setActiveWheelTeamId(null)
                     setIsEditingRoster(true)
                     setIsFullScreen(false)
                   }
@@ -490,144 +863,9 @@ export const Round2Dashboard: React.FC = () => {
         </button>
       )}
 
-      {/* ─── 5-Team Roster Edit Drawer (Available anytime) ─────────────────── */}
-      {isEditingRoster && (
-        <div className="bg-indigo-50/80 border-b border-indigo-200 p-3 sm:p-4 animate-in slide-in-from-top-1 shadow-sm">
-          <div className="max-w-7xl mx-auto space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-indigo-200/70">
-              <div>
-                <span className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
-                  <span>👥</span> Configure 5 Team Names & Member Rosters (Round 2)
-                </span>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Enter team names and all 4 members per team. Names appear during bidding, solving, answer verification, and leaderboard standings.
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleImportRound1Teams}
-                  className="px-2.5 py-1 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer"
-                  title="Import Qualified 5 Teams & Members from Round 1"
-                >
-                  📥 Import from Round 1
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetRound2Roster}
-                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 rounded-lg text-xs font-bold shadow-2xs transition-colors cursor-pointer"
-                  title="Restore default team roster"
-                >
-                  ⚡ Restore Defaults
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStartRoundFromRoster}
-                  className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold shadow-2xs hover:bg-indigo-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
-                  title="Done editing, start round in full screen"
-                  aria-label="Done • Start Round 2"
-                >
-                  <span>🚀</span>
-                  <span>Done • Start Round 2 →</span>
-                </button>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              {teams.map((t, idx) => (
-                <div key={t.id} className="p-3 bg-white border border-slate-200 rounded-xl space-y-2 shadow-2xs">
-                  <div className="flex items-center justify-between pb-1 border-b border-slate-100">
-                    <span className="text-xs font-mono font-black" style={{ color: t.color }}>
-                      Team #{idx + 1}
-                    </span>
-                    <span className="text-[10px] font-bold text-slate-400">
-                      4 Members
-                    </span>
-                  </div>
 
-                  <div>
-                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">
-                      Team Name:
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        type="text"
-                        aria-label={`Team ${idx + 1} Name`}
-                        value={t.name}
-                        onChange={(e) => setTeamName(t.id, e.target.value)}
-                        className="w-full px-2 py-1 pr-6 bg-slate-50 border border-slate-300 rounded text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
-                        placeholder={`Team ${idx + 1}`}
-                      />
-                      {Boolean(t.name) && (
-                        <button
-                          type="button"
-                          onClick={() => setTeamName(t.id, '')}
-                          className="absolute right-1.5 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
-                          title="Clear team name"
-                          aria-label="Clear"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[10px] uppercase font-bold text-slate-400 block">
-                      Members (4):
-                    </label>
-                    {[0, 1, 2, 3].map((mIdx) => (
-                      <div key={mIdx} className="flex items-center gap-1">
-                        <span className="text-[10px] text-slate-400 font-mono w-3">
-                          {mIdx + 1}
-                        </span>
-                        <div className="relative flex-1 flex items-center">
-                          <input
-                            type="text"
-                            aria-label={`Team ${idx + 1} Member ${mIdx + 1}`}
-                            value={t.members?.[mIdx] ?? ''}
-                            onChange={(e) => setTeamMemberName(t.id, mIdx, e.target.value)}
-                            className="w-full px-1.5 py-0.5 pr-5 bg-slate-50 border border-slate-200 rounded text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
-                            placeholder={`Member ${mIdx + 1}`}
-                          />
-                          {Boolean(t.members?.[mIdx]) && (
-                            <button
-                              type="button"
-                              onClick={() => setTeamMemberName(t.id, mIdx, '')}
-                              className="absolute right-1 text-slate-400 hover:text-slate-700 text-[10px] font-bold cursor-pointer p-0.5 rounded hover:bg-slate-200"
-                              title="Clear member name"
-                              aria-label="Clear"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Bottom Actions Bar */}
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-indigo-200/70">
-              <span className="text-xs text-indigo-950 font-bold">
-                5 participating teams configured with 1,000 baseline points each.
-              </span>
-              <button
-                type="button"
-                onClick={handleStartRoundFromRoster}
-                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ml-auto"
-                title="Start Round 2 in Full Screen presentation mode"
-              >
-                <span>🚀</span>
-                <span>Start Round 2 →</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ─── Main Viewport Area ─────────────────────────────────────────────── */}
       <main
@@ -819,6 +1057,7 @@ export const Round2Dashboard: React.FC = () => {
                 }
               >
                 {teams.map((team, idx) => {
+                  const isOut = isRound2TeamOut(team)
                   const hasBid = team.currentBid > 0
                   return (
                     <div
@@ -826,7 +1065,9 @@ export const Round2Dashboard: React.FC = () => {
                       className={`flex flex-col justify-between p-4 rounded-xl border transition-all ${
                         isFullScreen ? 'h-full' : ''
                       } ${
-                        hasBid
+                        isOut
+                          ? 'bg-slate-50/80 border-rose-200 opacity-60'
+                          : hasBid
                           ? 'bg-indigo-50/40 border-indigo-300 shadow-xs'
                           : 'bg-white border-slate-200'
                       }`}
@@ -839,16 +1080,47 @@ export const Round2Dashboard: React.FC = () => {
                               className="w-3 h-3 rounded-full shrink-0"
                               style={{ backgroundColor: team.color }}
                             />
-                            <span className="text-sm font-black text-slate-900 truncate" title={team.name}>
+                            <span className={`text-sm font-black truncate ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`} title={team.name}>
                               {team.name}
                             </span>
                           </div>
-                          <span className="text-xs font-mono font-bold text-slate-400">
-                            #{idx + 1}
-                          </span>
+                          {isOut ? (
+                            <span className="text-[9px] font-black uppercase text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200">
+                              OUT
+                            </span>
+                          ) : (
+                            <span className="text-xs font-mono font-bold text-slate-400">
+                              #{idx + 1}
+                            </span>
+                          )}
                         </div>
 
-                        <div className="py-2.5">
+                        {/* Members Chips row with elimination toggle */}
+                        {team.members && team.members.length > 0 && (
+                          <div className="flex flex-wrap gap-1 py-1.5 border-b border-slate-100">
+                            {team.members.map((m, mIdx) => {
+                              const isMOut = isMemberEliminated(team.eliminatedMembers, m)
+                              return (
+                                <button
+                                  key={mIdx}
+                                  type="button"
+                                  onClick={() => toggleMemberElimination(team.id, m)}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer flex items-center gap-0.5 ${
+                                    isMOut
+                                      ? 'bg-rose-50 text-rose-600 line-through border-rose-200 opacity-60'
+                                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200'
+                                  }`}
+                                  title={`Click to ${isMOut ? 'revive' : 'eliminate'} ${m}`}
+                                >
+                                  <span>{isMOut ? '💀' : '👤'}</span>
+                                  <span className="truncate max-w-[70px]">{m}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        <div className="py-2">
                           <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
                             Balance
                           </span>
@@ -858,52 +1130,70 @@ export const Round2Dashboard: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Bid Input - Big Boxes */}
-                      <div className="space-y-2 pt-2.5 border-t border-slate-100">
-                        <label className="text-xs font-black text-slate-700 block">
-                          Bid Points:
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="50"
-                          value={team.currentBid === 0 ? '' : team.currentBid}
-                          placeholder="0"
-                          onChange={(e) => setTeamBid(team.id, Number(e.target.value))}
-                          className="w-full px-3 py-3 sm:py-3.5 bg-slate-50 hover:bg-white border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-xl text-2xl sm:text-3xl font-black text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-center shadow-xs transition-all"
-                        />
+                      {/* Bid Section */}
+                      {isOut ? (
+                        <div className="space-y-2 pt-2 border-t border-slate-100 text-center">
+                          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-black">
+                            <span>⛔ TEAM OUT</span>
+                            <span className="block text-[10px] font-medium text-rose-600 mt-0.5">
+                              All members eliminated
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleTeamElimination(team.id)}
+                            className="text-[10px] font-bold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 shadow-2xs hover:bg-slate-50 cursor-pointer"
+                          >
+                            ↺ Revive Team
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2 pt-2.5 border-t border-slate-100">
+                          <label className="text-xs font-black text-slate-700 block">
+                            Bid Points:
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="50"
+                            value={team.currentBid === 0 ? '' : team.currentBid}
+                            placeholder="0"
+                            onChange={(e) => setTeamBid(team.id, Number(e.target.value))}
+                            className="w-full px-3 py-3 sm:py-3.5 bg-slate-50 hover:bg-white border-2 border-slate-300 focus:border-indigo-600 focus:bg-white rounded-xl text-2xl sm:text-3xl font-black text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 text-center shadow-xs transition-all"
+                          />
 
-                        {/* Quick Chips */}
-                        <div className="grid grid-cols-4 gap-1 pt-1">
-                          {[50, 100, 200, 500].map((preset) => (
+                          {/* Quick Chips */}
+                          <div className="grid grid-cols-4 gap-1 pt-1">
+                            {[50, 100, 200, 500].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setTeamBid(team.id, (team.currentBid || 0) + preset)}
+                                className="py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                              >
+                                +{preset}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1 pt-1">
                             <button
-                              key={preset}
                               type="button"
-                              onClick={() => setTeamBid(team.id, (team.currentBid || 0) + preset)}
-                              className="py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                              onClick={() => setTeamBid(team.id, Math.max(100, team.score))}
+                              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-1 cursor-pointer"
                             >
-                              +{preset}
+                              All-in
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => setTeamBid(team.id, 0)}
+                              className="text-xs font-bold text-slate-400 hover:text-slate-600 px-1 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
                         </div>
-
-                        <div className="flex items-center justify-between gap-1 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setTeamBid(team.id, Math.max(100, team.score))}
-                            className="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-1 cursor-pointer"
-                          >
-                            All-in
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTeamBid(team.id, 0)}
-                            className="text-xs font-bold text-slate-400 hover:text-slate-600 px-1 cursor-pointer"
-                          >
-                            Clear
-                          </button>
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )
                 })}
@@ -1023,25 +1313,37 @@ export const Round2Dashboard: React.FC = () => {
                 <div className="pt-2 border-t border-slate-100 shrink-0 flex flex-col sm:flex-row items-center justify-between gap-2">
                   {/* Bids quick strip */}
                   <div className="grid grid-cols-5 gap-1.5 flex-1 min-w-0">
-                    {teams.map((t) => (
-                      <div
-                        key={t.id}
-                        className="p-1 px-1.5 bg-slate-50 border border-slate-200 rounded-lg text-left"
-                      >
-                        <div className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
-                          <span className="text-[10px] font-bold text-slate-700 truncate">{t.name}</span>
-                        </div>
-                        <span className="text-[10px] font-extrabold text-indigo-600 block">
-                          Bid: {t.currentBid} pts
-                        </span>
-                        {t.members && t.members.length > 0 && (
-                          <span className="text-[9px] text-slate-400 block truncate" title={t.members.join(', ')}>
-                            {t.members.join(', ')}
+                    {teams.map((t) => {
+                      const isTOut = isRound2TeamOut(t)
+                      return (
+                        <div
+                          key={t.id}
+                          className={`p-1 px-1.5 rounded-lg text-left ${
+                            isTOut ? 'bg-slate-100 border border-slate-200 opacity-50' : 'bg-slate-50 border border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
+                            <span className={`text-[10px] font-bold truncate ${isTOut ? 'line-through text-slate-500' : 'text-slate-700'}`}>
+                              {t.name}
+                            </span>
+                            {isTOut && (
+                              <span className="text-[8px] font-black uppercase text-rose-600 bg-rose-50 px-1 rounded">
+                                OUT
+                              </span>
+                            )}
+                          </div>
+                          <span className={`text-[10px] font-extrabold block ${isTOut ? 'text-slate-400 italic' : 'text-indigo-600'}`}>
+                            {isTOut ? 'Out (No bid)' : `Bid: ${t.currentBid} pts`}
                           </span>
-                        )}
-                      </div>
-                    ))}
+                          {t.members && t.members.length > 0 && (
+                            <span className="text-[9px] text-slate-400 block truncate" title={t.members.join(', ')}>
+                              {t.members.join(', ')}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
 
                   {/* Time Up / Enter Answers Action */}
@@ -1106,6 +1408,37 @@ export const Round2Dashboard: React.FC = () => {
 
                 <div className="space-y-2">
                   {teams.map((team) => {
+                    const isOut = isRound2TeamOut(team)
+                    if (isOut) {
+                      return (
+                        <div
+                          key={team.id}
+                          className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-100/70 opacity-60 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-[200px]">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0"
+                              style={{ backgroundColor: team.color }}
+                            />
+                            <div>
+                              <h4 className="text-sm font-black text-slate-700 line-through">{team.name}</h4>
+                              <span className="text-xs text-slate-400">
+                                Balance: {team.score.toLocaleString()} pts • OUT
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-1 rounded-md bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black uppercase">
+                              ⛔ OUT (All Members Eliminated)
+                            </span>
+                          </div>
+                          <div className="min-w-[160px] text-right">
+                            <span className="text-xs text-slate-400 italic">No score change</span>
+                          </div>
+                        </div>
+                      )
+                    }
+
                     const isSelected = team.chosenOption !== null
 
                     const rowBgStyle = isResultsRevealed
@@ -1190,15 +1523,38 @@ export const Round2Dashboard: React.FC = () => {
 
                         {/* Right: Outcome Status */}
                         {isResultsRevealed ? (
-                          <div className="min-w-[160px] text-right">
+                          <div className="min-w-[180px] text-right flex flex-col sm:flex-row items-end sm:items-center justify-end gap-2">
                             {team.isCorrect ? (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
                                 <span>✓</span> Correct (+{team.currentBid} pts)
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
-                                <span>✗</span> Incorrect (-{team.currentBid} pts)
-                              </span>
+                              <>
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs">
+                                  <span>✗</span> Incorrect (-{team.currentBid} pts)
+                                </span>
+                                {eliminatedInThisRound[team.id] ? (
+                                  eliminatedInThisRound[team.id] === 'NONE' ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-600 border border-slate-300">
+                                      ✓ No Elim
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-black bg-rose-200 text-rose-900 border border-rose-300 shadow-2xs animate-in fade-in">
+                                      💀 {eliminatedInThisRound[team.id]} Eliminated
+                                    </span>
+                                  )
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveWheelTeamId(team.id)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-black shadow-xs transition-all flex items-center gap-1 cursor-pointer animate-pulse"
+                                    title={`Spin the Wheel to eliminate a member of ${team.name}`}
+                                  >
+                                    <span>🎡</span>
+                                    <span>Spin Wheel</span>
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         ) : (
@@ -1246,7 +1602,19 @@ export const Round2Dashboard: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {teamsNeedingElimination.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveWheelTeamId(teamsNeedingElimination[0]!.id)}
+                        className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer animate-pulse"
+                        title="Spin Wheel for Teams with Wrong Answers"
+                      >
+                        <span>🎡</span>
+                        <span>Spin Wheel for Incorrect Teams ({teamsNeedingElimination.length} Remaining) →</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={proceedToLeaderboard}
@@ -1258,7 +1626,7 @@ export const Round2Dashboard: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={proceedToNextRound}
+                      onClick={handleProceedToNextRound}
                       className="px-5 py-2.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-extrabold text-sm rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
                     >
                       <span>▶</span>
@@ -1291,16 +1659,19 @@ export const Round2Dashboard: React.FC = () => {
               }
             >
               {sortedTeams.map((team, idx) => {
-                const isFirst = idx === 0
-                const isSecond = idx === 1
-                const isThird = idx === 2
+                const isOut = isRound2TeamOut(team)
+                const isFirst = !isOut && idx === 0
+                const isSecond = !isOut && idx === 1
+                const isThird = !isOut && idx === 2
                 const delta = team.lastDelta ?? 0
 
                 return (
                   <div
                     key={team.id}
                     className={`p-4 rounded-xl border transition-all flex flex-wrap items-center justify-between gap-3 ${
-                      isFirst
+                      isOut
+                        ? 'bg-slate-50/80 border-slate-200 opacity-60'
+                        : isFirst
                         ? 'bg-amber-50/80 border-amber-300 shadow-xs'
                         : isSecond
                         ? 'bg-slate-50 border-slate-300'
@@ -1313,7 +1684,9 @@ export const Round2Dashboard: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <div
                         className={`w-9 h-9 rounded-lg flex items-center justify-center font-black text-sm shrink-0 border ${
-                          isFirst
+                          isOut
+                            ? 'bg-rose-50 text-rose-600 border-rose-200'
+                            : isFirst
                             ? 'bg-amber-400 text-slate-900 border-amber-500 shadow-2xs'
                             : isSecond
                             ? 'bg-slate-200 text-slate-800 border-slate-300'
@@ -1322,7 +1695,7 @@ export const Round2Dashboard: React.FC = () => {
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
-                        {isFirst ? '🥇' : isSecond ? '🥈' : isThird ? '🥉' : `#${idx + 1}`}
+                        {isOut ? '💀' : isFirst ? '🥇' : isSecond ? '🥈' : isThird ? '🥉' : `#${idx + 1}`}
                       </div>
 
                       <div>
@@ -1331,12 +1704,16 @@ export const Round2Dashboard: React.FC = () => {
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: team.color }}
                           />
-                          <h4 className="text-base font-extrabold text-slate-900">{team.name}</h4>
-                          {isFirst && (
+                          <h4 className={`text-base font-extrabold ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`}>{team.name}</h4>
+                          {isOut ? (
+                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                              OUT (Eliminated)
+                            </span>
+                          ) : isFirst ? (
                             <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">
                               Leader
                             </span>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -1345,18 +1722,20 @@ export const Round2Dashboard: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <span
                         className={`px-2.5 py-1 rounded-md text-xs font-black ${
-                          delta > 0
+                          isOut
+                            ? 'bg-slate-100 text-slate-400 border border-slate-200'
+                            : delta > 0
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                             : delta < 0
                             ? 'bg-red-100 text-red-800 border border-red-200'
                             : 'bg-slate-100 text-slate-600 border border-slate-200'
                         }`}
                       >
-                        {delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : '0'} pts
+                        {isOut ? 'OUT' : delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : '0'} pts
                       </span>
 
                       <div className="text-right min-w-[100px]">
-                        <span className="text-xl md:text-2xl font-black text-slate-900">
+                        <span className={`text-xl md:text-2xl font-black ${isOut ? 'text-slate-400' : 'text-slate-900'}`}>
                           {team.score.toLocaleString()}
                         </span>
                         <span className="text-xs font-bold text-slate-400 ml-1">pts</span>
@@ -1380,7 +1759,7 @@ export const Round2Dashboard: React.FC = () => {
 
               <button
                 type="button"
-                onClick={proceedToNextRound}
+                onClick={handleProceedToNextRound}
                 className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold text-sm rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer ml-auto"
               >
                 <span>▶</span>
@@ -1516,46 +1895,54 @@ export const Round2Dashboard: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
               {sortedTeams.map((team, rank) => {
+                const isOut = isRound2TeamOut(team)
                 const maxScore = Math.max(...teams.map((t) => t.score), 1000)
                 const percent = Math.max(5, Math.min(100, (team.score / maxScore) * 100))
                 const rankMedals = ['🥇', '🥈', '🥉']
-                const medal = rankMedals[rank]
+                const medal = isOut ? '💀' : rankMedals[rank]
 
                 return (
                   <div
                     key={team.id}
                     className={`p-3.5 rounded-xl border transition-all ${
-                      rank === 0
+                      isOut
+                        ? 'bg-slate-50/70 border-slate-200 opacity-60'
+                        : rank === 0
                         ? 'bg-amber-50/50 border-amber-300 shadow-xs'
                         : 'bg-slate-50/70 border-slate-200'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-white border border-slate-200 text-xs font-black flex items-center justify-center shrink-0 shadow-2xs">
+                        <span className={`w-6 h-6 rounded-full border text-xs font-black flex items-center justify-center shrink-0 shadow-2xs ${isOut ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-white border-slate-200'}`}>
                           {medal ?? `#${rank + 1}`}
                         </span>
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: team.color }}
                         />
-                        <span className="text-sm font-black text-slate-900 truncate">
+                        <span className={`text-sm font-black truncate ${isOut ? 'line-through text-slate-500' : 'text-slate-900'}`}>
                           {team.name}
                         </span>
+                        {isOut && (
+                          <span className="text-[9px] font-black uppercase text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-200">
+                            OUT
+                          </span>
+                        )}
                       </div>
 
                       <div className="text-right">
-                        <span className="text-base font-black text-slate-900">
+                        <span className={`text-base font-black ${isOut ? 'text-slate-400' : 'text-slate-900'}`}>
                           {team.score.toLocaleString()}{' '}
                           <span className="text-[11px] text-slate-500 font-bold">pts</span>
                         </span>
                         {team.lastDelta !== null && (
                           <span
                             className={`text-[10px] font-bold block ${
-                              team.lastDelta > 0 ? 'text-emerald-600' : 'text-rose-600'
+                              isOut ? 'text-slate-400' : team.lastDelta > 0 ? 'text-emerald-600' : 'text-rose-600'
                             }`}
                           >
-                            Last: {team.lastDelta > 0 ? `+${team.lastDelta}` : team.lastDelta} pts
+                            {isOut ? 'OUT' : `Last: ${team.lastDelta > 0 ? `+${team.lastDelta}` : team.lastDelta} pts`}
                           </span>
                         )}
                       </div>
@@ -1587,6 +1974,28 @@ export const Round2Dashboard: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ─── Wheel Section Modal for Round 2 Member Elimination ─── */}
+      {activeWheelTeamId && wheelTeam && synthTeam && (
+        <WheelSection
+          state={synthState}
+          activeTeam={synthTeam}
+          isFullScreen={true}
+          defaultControlsExpanded={true}
+          onToggleFullScreen={(val) => {
+            if (!val) setActiveWheelTeamId(null)
+          }}
+          onConfirmElimination={handleConfirmWheelElimination}
+          onNoElimination={handleNoEliminationRound2}
+          onCompleteTurn={handleNextWheelTeamOrDone}
+          onStartNextTurn={handleNextWheelTeamOrDone}
+          headerTitle="Round 2 Elimination Wheel"
+          turnCompleteTitle="Member Elimination Confirmed"
+          turnCompleteDescription={`A member from ${wheelTeam.name} has been eliminated. Click below to continue.`}
+          completeTurnButtonLabel={completeTurnButtonLabel}
+          onClose={() => setActiveWheelTeamId(null)}
+        />
       )}
     </div>
   )

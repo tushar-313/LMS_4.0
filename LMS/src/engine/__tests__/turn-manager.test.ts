@@ -160,4 +160,19 @@ describe('Turn Manager', () => {
     const next = findNextEligibleTeam(elim.state)
     expect(next).toBeNull()
   })
+
+  it('rejects starting turn for a team whose members are all eliminated', () => {
+    let state = createInitialState({ teamCount: 2, membersPerTeam: 1 })
+    state = { ...state, phase: GamePhase.Round1 }
+
+    const deadTeamId = state.teams[0]!.id
+    const elim = eliminateMember(state, state.teams[0]!.members[0]!.id)
+    expect(elim.success).toBe(true)
+    if (!elim.success) return
+
+    const attempt = startTurn(elim.state, deadTeamId)
+    expect(attempt.success).toBe(false)
+    if (attempt.success) return
+    expect(attempt.error).toMatch(/has all members eliminated/i)
+  })
 })

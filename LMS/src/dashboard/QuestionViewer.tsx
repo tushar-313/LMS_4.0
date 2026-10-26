@@ -628,7 +628,7 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
             </button>
           )}
 
-          {onStartNextTurn && (
+          {onStartNextTurn && answerJudgment !== false && turnPhase !== TurnPhase.AnswerWrong && (
             <button
               type="button"
               disabled={disabled}
@@ -1069,26 +1069,6 @@ export const QuestionViewer: React.FC<QuestionViewerProps> = ({
                   )}
                 </div>
               )}
-
-              {/* Actions on wrong answer */}
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-current/20">
-                {(onStartNextTurn || onCompleteTurn) && (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => {
-                      if (onStartNextTurn) {
-                        onStartNextTurn()
-                      } else if (onCompleteTurn) {
-                        onCompleteTurn()
-                      }
-                    }}
-                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all ml-auto cursor-pointer hover:scale-[1.02] active:scale-95 flex items-center gap-1.5"
-                  >
-                    <span>▶</span> Next Team Turn →
-                  </button>
-                )}
-              </div>
             </div>
           )}
         </div>

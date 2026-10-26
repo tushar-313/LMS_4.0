@@ -36,12 +36,32 @@ export interface Round2Team {
   readonly id: string
   readonly name: string
   readonly members?: readonly string[]
+  readonly eliminatedMembers?: readonly string[]
+  readonly isEliminated?: boolean
   readonly score: number
   readonly currentBid: number
   readonly chosenOption: ChosenOption
   readonly isCorrect: boolean | null
   readonly lastDelta: number | null
   readonly color: string
+}
+
+export function isMemberEliminated(
+  eliminatedMembers: readonly string[] | undefined,
+  memberName: string,
+): boolean {
+  if (!eliminatedMembers || !memberName) return false
+  const target = memberName.trim().toLowerCase()
+  return eliminatedMembers.some((em) => em && em.trim().toLowerCase() === target)
+}
+
+export function isRound2TeamOut(team: Round2Team): boolean {
+  if (team.isEliminated) return true
+  const validMembers = (team.members || []).filter((m) => m && m.trim().length > 0)
+  if (validMembers.length === 0) {
+    return Boolean(team.isEliminated)
+  }
+  return validMembers.every((m) => isMemberEliminated(team.eliminatedMembers, m))
 }
 
 export type Round2Phase =

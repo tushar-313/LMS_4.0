@@ -7,14 +7,16 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import type {
-  Round2State,
-  Round2Team,
-  Round2Question,
-  ChosenOption,
-  OptionLetter,
-  Round2HistoryEntry,
-  Round2TeamResult,
+import {
+  type Round2State,
+  type Round2Team,
+  type Round2Question,
+  type ChosenOption,
+  type OptionLetter,
+  type Round2HistoryEntry,
+  type Round2TeamResult,
+  isRound2TeamOut,
+  isMemberEliminated,
 } from './types'
 import {
   loadUnifiedQuestionBank,
@@ -42,16 +44,44 @@ export function createInitialTeams(): Round2Team[] {
     const rawR1 = localStorage.getItem('lms4_round1_qualified_teams')
     if (rawR1) {
       const parsed = JSON.parse(rawR1)
-      if (Array.isArray(parsed) && parsed.length >= 5) {
-        return parsed.slice(0, 5).map((t, idx) => {
-          const tName = t.name || defaultNames[idx]!
-          const members = Array.isArray(t.members) && t.members.length > 0
-            ? t.members.slice(0, 4)
-            : [`${tName} - Member 1`, `${tName} - Member 2`, `${tName} - Member 3`, `${tName} - Member 4`]
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return defaultNames.map((defName, idx) => {
+          const t = parsed[idx]
+          if (t) {
+            const tName = t.name || defName
+            const members = Array.isArray(t.members) && t.members.length > 0
+              ? t.members.slice(0, 4)
+              : [`${tName} - Member 1`, `${tName} - Member 2`, `${tName} - Member 3`, `${tName} - Member 4`]
+            const eliminatedMembers: string[] = Array.isArray(t.eliminatedMembers) ? t.eliminatedMembers : []
+            const isEliminated = Boolean(
+              t.isEliminated ||
+              (members.length > 0 && members.every((m: string) => isMemberEliminated(eliminatedMembers, m)))
+            )
+            return {
+              id: t.id || `r2_team_${idx + 1}`,
+              name: tName,
+              members,
+              eliminatedMembers,
+              isEliminated,
+              score: 1000,
+              currentBid: 0,
+              chosenOption: null,
+              isCorrect: null,
+              lastDelta: null,
+              color: TEAM_COLORS[idx % TEAM_COLORS.length]!,
+            }
+          }
           return {
-            id: t.id || `r2_team_${idx + 1}`,
-            name: tName,
-            members,
+            id: `r2_team_${idx + 1}`,
+            name: defName,
+            members: [
+              `${defName} - Member 1`,
+              `${defName} - Member 2`,
+              `${defName} - Member 3`,
+              `${defName} - Member 4`,
+            ],
+            eliminatedMembers: [],
+            isEliminated: false,
             score: 1000,
             currentBid: 0,
             chosenOption: null,
@@ -70,6 +100,8 @@ export function createInitialTeams(): Round2Team[] {
     id: `r2_team_${idx + 1}`,
     name,
     members: [`${name} - Member 1`, `${name} - Member 2`, `${name} - Member 3`, `${name} - Member 4`],
+    eliminatedMembers: [],
+    isEliminated: false,
     score: 1000,
     currentBid: 0,
     chosenOption: null,
@@ -278,7 +310,81 @@ export function useRound2State() {
   const setTeamBid = useCallback((teamId: string, bid: number) => {
     setState((prev) => ({
       ...prev,
-      teams: prev.teams.map((t) => (t.id === teamId ? { ...t, currentBid: Math.max(0, bid) } : t)),
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        if (isRound2TeamOut(t)) return { ...t, currentBid: 0 }
+        return { ...t, currentBid: Math.max(0, bid) }
+      }),
+    }))
+  }, [])
+
+  const eliminateMember = useCallback((teamId: string, memberName: string) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        const trimmed = memberName.trim()
+        const norm = trimmed.toLowerCase()
+        const existing = (t.eliminatedMembers || []).filter((em) => em.trim().toLowerCase() !== norm)
+        const updatedElim = [...existing, trimmed]
+        const validMembers = (t.members || []).filter((m) => m && m.trim().length > 0)
+        const allOut =
+          validMembers.length > 0 &&
+          validMembers.every((m) => isMemberEliminated(updatedElim, m))
+        return {
+          ...t,
+          eliminatedMembers: updatedElim,
+          isEliminated: allOut ? true : Boolean(t.isEliminated),
+          currentBid: allOut ? 0 : t.currentBid,
+          chosenOption: allOut ? null : t.chosenOption,
+        }
+      }),
+    }))
+  }, [])
+
+  const toggleMemberElimination = useCallback((teamId: string, memberName: string) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        const trimmed = memberName.trim()
+        const norm = trimmed.toLowerCase()
+        const isCurrentlyElim = isMemberEliminated(t.eliminatedMembers, trimmed)
+        let updatedElim: string[]
+        if (isCurrentlyElim) {
+          updatedElim = (t.eliminatedMembers || []).filter((em) => em.trim().toLowerCase() !== norm)
+        } else {
+          updatedElim = [...(t.eliminatedMembers || []), trimmed]
+        }
+        const validMembers = (t.members || []).filter((m) => m && m.trim().length > 0)
+        const allOut =
+          validMembers.length > 0 &&
+          validMembers.every((m) => isMemberEliminated(updatedElim, m))
+        return {
+          ...t,
+          eliminatedMembers: updatedElim,
+          isEliminated: allOut ? true : (isCurrentlyElim ? false : Boolean(t.isEliminated)),
+          currentBid: allOut ? 0 : t.currentBid,
+          chosenOption: allOut ? null : t.chosenOption,
+        }
+      }),
+    }))
+  }, [])
+
+  const toggleTeamElimination = useCallback((teamId: string) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        const newStatus = !isRound2TeamOut(t)
+        return {
+          ...t,
+          isEliminated: newStatus,
+          eliminatedMembers: newStatus ? (t.members ? [...t.members] : []) : [],
+          currentBid: newStatus ? 0 : t.currentBid,
+          chosenOption: newStatus ? null : t.chosenOption,
+        }
+      }),
     }))
   }, [])
 
@@ -303,10 +409,23 @@ export function useRound2State() {
     }))
   }, [])
 
-  const setTeamRoster = useCallback((teamId: string, teamName: string, members: string[]) => {
+  const setTeamRoster = useCallback((teamId: string, teamName: string, members: string[], eliminatedMembers?: string[]) => {
     setState((prev) => ({
       ...prev,
-      teams: prev.teams.map((t) => (t.id === teamId ? { ...t, name: teamName, members } : t)),
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        const elim = eliminatedMembers !== undefined ? eliminatedMembers : (t.eliminatedMembers ?? [])
+        const valid = members.filter((m) => m && m.trim().length > 0)
+        const allOut = valid.length > 0 && valid.every((m) => elim.includes(m))
+        return {
+          ...t,
+          name: teamName,
+          members,
+          eliminatedMembers: elim,
+          isEliminated: allOut ? true : (t.isEliminated && allOut),
+          currentBid: allOut ? 0 : t.currentBid,
+        }
+      }),
     }))
   }, [])
 
@@ -404,7 +523,11 @@ export function useRound2State() {
   const setTeamChosenOption = useCallback((teamId: string, option: ChosenOption) => {
     setState((prev) => ({
       ...prev,
-      teams: prev.teams.map((t) => (t.id === teamId ? { ...t, chosenOption: option } : t)),
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t
+        if (isRound2TeamOut(t)) return { ...t, chosenOption: null }
+        return { ...t, chosenOption: option }
+      }),
     }))
   }, [])
 
@@ -417,6 +540,26 @@ export function useRound2State() {
       const teamResults: Round2TeamResult[] = []
 
       const updatedTeams = prev.teams.map((t) => {
+        if (isRound2TeamOut(t)) {
+          teamResults.push({
+            teamId: t.id,
+            teamName: t.name,
+            bid: 0,
+            chosenOption: null,
+            isCorrect: false,
+            scoreBefore: t.score,
+            scoreAfter: t.score,
+            delta: 0,
+          })
+          return {
+            ...t,
+            currentBid: 0,
+            chosenOption: null,
+            isCorrect: null,
+            lastDelta: 0,
+          }
+        }
+
         const isCorrect = t.chosenOption === correct
         // If correct: add bidded points; if wrong or pass: deduct bidded points
         const delta = isCorrect ? t.currentBid : -t.currentBid
@@ -580,6 +723,9 @@ export function useRound2State() {
     resumeTimer,
     skipToAnswerEntry,
     setTeamChosenOption,
+    eliminateMember,
+    toggleMemberElimination,
+    toggleTeamElimination,
     submitAnswersAndCalculateScores,
     revealAnswersAndCalculateScores,
     proceedToLeaderboard,

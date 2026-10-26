@@ -42,6 +42,8 @@ export const SLICE_GRADIENTS = [
   { id: 'teal', from: '#14b8a6', to: '#115e59', light: '#5eead4', text: '#ffffff' },
 ]
 
+export type SliceGradient = (typeof SLICE_GRADIENTS)[number]
+
 export const WHEEL_COLORS = SLICE_GRADIENTS.map((g) => g.from)
 
 export const CARNIVAL_BULBS = Array.from({ length: 28 }, (_, i) => {
@@ -155,7 +157,7 @@ interface WheelSectionProps {
   onToggleFullScreen?: (val: boolean) => void
   secondChanceUsed?: boolean
   onConfirmElimination: (memberId: string) => void | Promise<any>
-  onNoElimination?: () => void
+  onNoElimination?: () => void | Promise<any>
   onCompleteTurn: () => void
   onStartNextTurn?: () => void
   onSecondChance?: () => void
@@ -165,6 +167,11 @@ interface WheelSectionProps {
   defaultControlsExpanded?: boolean
   defaultSuspenseMode?: 'auto' | 'always' | 'off'
   disabled?: boolean
+  headerTitle?: string
+  turnCompleteTitle?: string
+  turnCompleteDescription?: string
+  completeTurnButtonLabel?: string
+  onClose?: () => void
 }
 
 export const WheelSection: React.FC<WheelSectionProps> = ({
@@ -184,6 +191,11 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   defaultControlsExpanded,
   defaultSuspenseMode,
   disabled,
+  headerTitle,
+  turnCompleteTitle,
+  turnCompleteDescription,
+  completeTurnButtonLabel,
+  onClose,
 }) => {
   const [isControlsExpanded, setIsControlsExpanded] = useState<boolean>(defaultControlsExpanded ?? false)
   const [suspenseMode] = useState<'auto' | 'always' | 'off'>(defaultSuspenseMode ?? 'auto')
@@ -196,6 +208,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
   const [internalFullScreen, setInternalFullScreen] = useState(true)
   const isFullScreen = isFullScreenProp !== undefined ? isFullScreenProp : internalFullScreen
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([])
+  const [arrowGrad, setArrowGrad] = useState<SliceGradient | null>(null)
 
   const setFullScreen = (val: boolean) => {
     setInternalFullScreen(val)
@@ -231,11 +244,12 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullScreen) {
         setFullScreen(false)
+        if (onClose) onClose()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isFullScreen])
+  }, [isFullScreen, onClose])
 
   const aliveMembers = activeTeam ? getEligibleMembersForWheel(activeTeam) : []
 
@@ -253,16 +267,21 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
           const idx = aliveMembers.findIndex((m) => m.id === stillAlive.id)
           if (idx >= 0 && N > 0) {
             const sliceAngle = 360 / N
-            const midAngle = (idx + 0.5) * sliceAngle
-            const targetOffset = (360 - midAngle + 360) % 360
+            const landingFraction = N > 1 ? 0.22 : 0.5
+            const stopAngle = (idx + landingFraction) * sliceAngle
+            const targetOffset = (360 - stopAngle + 360) % 360
             setWheelRotation(targetOffset)
+            const grad = (SLICE_GRADIENTS[idx % SLICE_GRADIENTS.length] ?? SLICE_GRADIENTS[0]) as SliceGradient
+            setArrowGrad(grad)
           }
         } else {
           clearPendingWheelResult(gameId, turnNumber)
           setSelectedMember(null)
+          setArrowGrad(null)
         }
       } else {
         setSelectedMember(null)
+        setArrowGrad(null)
       }
     }
   }, [gameId, turnNumber, activeTeam?.id])
@@ -275,6 +294,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     if (aliveMembers.length === 0) return
     setSpinError(null)
     setSelectedMember(null)
+    setArrowGrad(null)
 
     timeoutsRef.current.forEach(clearTimeout)
     timeoutsRef.current = []
@@ -289,13 +309,16 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     setIsSpinning(true)
 
     // Calculate landing angle for victim at the top pointer (0 deg / 12 o'clock)
+    // Lands in front of the member's name (leading zone of the member's colored slice) to build suspense
     const N = aliveMembers.length
     const victimIndex = aliveMembers.findIndex((m) => m.id === victim.id)
     const safeIndex = victimIndex >= 0 ? victimIndex : 0
+    const victimGrad = (SLICE_GRADIENTS[safeIndex % SLICE_GRADIENTS.length] ?? SLICE_GRADIENTS[0]) as SliceGradient
     const sliceAngle = 360 / N
-    const midAngle = (safeIndex + 0.5) * sliceAngle
+    const landingFraction = N > 1 ? 0.22 : 0.5
+    const stopAngle = (safeIndex + landingFraction) * sliceAngle
 
-    const targetOffset = (360 - midAngle + 360) % 360
+    const targetOffset = (360 - stopAngle + 360) % 360
     const currentNormalized = wheelRotation % 360
     let additional = targetOffset - currentNormalized
     if (additional <= 0) {
@@ -311,8 +334,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
 
     if (willTease) {
       // Land right on the boundary dividing line between previous slice and victim:
-      // Half slice angle before midAngle, plus tiny 0.5deg hover on the border
-      const boundaryRotation = finalRotation - 0.5 * sliceAngle + 0.5
+      // landingFraction * sliceAngle before stopAngle lands right on the boundary divider
+      const boundaryRotation = finalRotation - landingFraction * sliceAngle + 0.5
 
       // Phase 1: 0ms -> 4720ms: Smoothly decelerate until wheel is right on the boundary line
       setTransitionDuration('4720ms')
@@ -333,12 +356,13 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
       }, 4400)
       timeoutsRef.current.push(tensionTimer)
 
-      // Phase 2: In the very last milliseconds (4720ms -> 5000ms), slips past boundary into member
+      // Phase 2: In the very last milliseconds (4720ms -> 5000ms), slips past boundary into member and lights up arrow
       const slipTimer = setTimeout(() => {
         playSlippedSound()
         setTransitionDuration('280ms')
         setTransitionTiming('cubic-bezier(0.25, 1.25, 0.45, 1)')
         setWheelRotation(finalRotation)
+        setArrowGrad(victimGrad)
       }, 4720)
       timeoutsRef.current.push(slipTimer)
     } else {
@@ -346,6 +370,12 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
       setTransitionDuration('5000ms')
       setTransitionTiming('cubic-bezier(0.12, 0.85, 0.18, 1)')
       setWheelRotation(finalRotation)
+
+      // Arrow illuminates with the member's slice color as it decelerates in front of their name
+      const lightTimer = setTimeout(() => {
+        setArrowGrad(victimGrad)
+      }, 4600)
+      timeoutsRef.current.push(lightTimer)
 
       TICK_DELAYS.forEach((delay) => {
         const t = setTimeout(() => {
@@ -359,6 +389,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     const finishTimeout = setTimeout(() => {
       setIsSpinning(false)
       setSelectedMember(victim)
+      setArrowGrad(victimGrad)
       savePendingWheelResult(gameId, turnNumber, victim)
       playFinishSound()
     }, 5000)
@@ -419,10 +450,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
         <circle
           cx="200"
           cy="200"
-          r="165"
+          r="168"
           fill="#334155"
-          stroke="#0f172a"
-          strokeWidth="4"
         />
       )
     }
@@ -436,10 +465,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
           <circle
             cx="200"
             cy="200"
-            r="165"
+            r="168"
             fill="url(#sliceGrad-0)"
-            stroke="#0f172a"
-            strokeWidth="3.5"
           />
           <text
             x="200"
@@ -460,7 +487,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
     }
 
     const sliceAngle = 360 / N
-    const radius = 165
+    const radius = 168
     const cx = 200
     const cy = 200
 
@@ -496,30 +523,21 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
 
           return (
             <g key={member.id}>
-              {/* Colored Slice with rich gradient */}
+              {/* Borderless Colored Slice with rich gradient */}
               <path
                 d={pathData}
                 fill={`url(#sliceGrad-${i % SLICE_GRADIENTS.length})`}
-                stroke="#0f172a"
-                strokeWidth="2.5"
+                stroke="none"
               />
 
-              {/* Slice Divider Chrome Spoke */}
+              {/* Subtle translucent slice divider spoke */}
               <line
                 x1={cx}
                 y1={cy}
                 x2={x1}
                 y2={y1}
-                stroke="#0f172a"
-                strokeWidth="2.5"
-              />
-              <line
-                x1={cx}
-                y1={cy}
-                x2={x1}
-                y2={y1}
-                stroke="url(#chromeSpokeGrad)"
-                strokeWidth="1.5"
+                stroke="rgba(255, 255, 255, 0.35)"
+                strokeWidth="1.2"
               />
 
               {/* Member Name Label - Right-side up on every slice */}
@@ -543,14 +561,14 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 </text>
               </g>
 
-              {/* Chrome Divider Pin Stud */}
+              {/* Subtle Pin Stud on boundary */}
               <circle
                 cx={pinX}
                 cy={pinY}
-                r="4.5"
+                r="4"
                 fill="url(#pegGold)"
-                stroke="#78350f"
-                strokeWidth="1.2"
+                stroke="rgba(255,255,255,0.4)"
+                strokeWidth="1"
                 style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}
               />
               <circle
@@ -600,7 +618,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-black text-slate-900 flex items-center gap-1">
-              <span>🎡</span> {activeTeam.name}
+              <span>🎡</span> {headerTitle ? `${headerTitle} • ${activeTeam.name}` : activeTeam.name}
             </span>
             <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700">
               <span className="text-emerald-600">{aliveMembers.length}</span>
@@ -644,7 +662,20 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 }}
                 className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-lg shadow-sm transition-all cursor-pointer"
               >
-                Start Next Turn →
+                {completeTurnButtonLabel ?? 'Start Next Turn →'}
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFullScreen(false)
+                  onClose()
+                }}
+                className="p-1 px-2 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 shadow-2xs transition-all cursor-pointer"
+                title="Close Wheel"
+              >
+                ✕ Close
               </button>
             )}
             <button
@@ -711,10 +742,21 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => {
+                onClick={async () => {
+                  timeoutsRef.current.forEach(clearTimeout)
+                  timeoutsRef.current = []
                   clearPendingWheelResult(gameId, turnNumber)
-                  setFullScreen(false)
-                  onNoElimination?.()
+                  setSelectedMember(null)
+                  if (onNoElimination) {
+                    await onNoElimination()
+                  } else if (onStartNextTurn) {
+                    onStartNextTurn()
+                  } else if (onCompleteTurn) {
+                    setFullScreen(false)
+                    onCompleteTurn()
+                  } else {
+                    setFullScreen(false)
+                  }
                 }}
                 className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-colors cursor-pointer"
               >
@@ -807,12 +849,12 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 <stop offset="100%" stopColor="#1e1b4b" />
               </radialGradient>
 
-              {/* Pointer Needle Gradient */}
+              {/* Pointer Needle Gradient - Dynamically matches selected member's slice color */}
               <linearGradient id="pointerGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#f87171" />
-                <stop offset="30%" stopColor="#ef4444" />
-                <stop offset="70%" stopColor="#dc2626" />
-                <stop offset="100%" stopColor="#991b1b" />
+                <stop offset="0%" stopColor={arrowGrad ? arrowGrad.light : '#f87171'} />
+                <stop offset="35%" stopColor={arrowGrad ? arrowGrad.from : '#ef4444'} />
+                <stop offset="80%" stopColor={arrowGrad ? arrowGrad.to : '#dc2626'} />
+                <stop offset="100%" stopColor={arrowGrad ? arrowGrad.to : '#991b1b'} />
               </linearGradient>
 
               {/* Slice Rich Radial Gradients */}
@@ -834,9 +876,9 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
             </defs>
 
             {/* Outer Decorative Rings with High Contrast Shadow */}
-            <circle cx="200" cy="200" r="196" fill="#090d16" stroke="#1e293b" strokeWidth="4" />
+            <circle cx="200" cy="200" r="196" fill="#090d16" />
             <circle cx="200" cy="200" r="184" fill="none" stroke="url(#goldRimGradient)" strokeWidth="18" />
-            <circle cx="200" cy="200" r="174" fill="none" stroke="#090d16" strokeWidth="3" />
+            <circle cx="200" cy="200" r="174" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
 
             {/* 28 Perimeter Carnival Chase Lights with Metallic Bezel Sockets */}
             {CARNIVAL_BULBS.map((bulb) => {
@@ -889,86 +931,54 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
               }}
             >
               {renderWheelSlices()}
-              {/* Wheel Outer Border Ring */}
-              <circle
-                cx="200"
-                cy="200"
-                r="165"
-                fill="none"
-                stroke="#0f172a"
-                strokeWidth="4"
-              />
-              {/* Acrylic Glass Sheen Overlay */}
+              {/* Acrylic Glass Sheen Overlay (borderless) */}
               <path
-                d="M 35 200 A 165 165 0 0 1 365 200 Z"
+                d="M 32 200 A 168 168 0 0 1 368 200 Z"
                 fill="url(#glassSheenGrad)"
                 pointerEvents="none"
               />
             </g>
 
-            {/* 3D Center Hub */}
-            <g className="drop-shadow-2xl pointer-events-none">
-              {/* Outer Gold Medallion Ring with Rivets */}
+            {/* Sleek Minimal Center Pivot Dot */}
+            <g className="drop-shadow-lg pointer-events-none">
+              {/* Outer chrome/gold pivot ring */}
               <circle
                 cx="200"
                 cy="200"
-                r="40"
+                r="14"
                 fill="url(#goldRimGradient)"
-                stroke="#78350f"
-                strokeWidth="2.5"
+                stroke="#ffffff"
+                strokeWidth="1.5"
               />
-              {/* 8 Decorative bolt studs around hub rim */}
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((ang) => {
-                const rad = (ang * Math.PI) / 180
-                const bx = 200 + 34 * Math.sin(rad)
-                const by = 200 - 34 * Math.cos(rad)
-                return (
-                  <circle
-                    key={ang}
-                    cx={bx}
-                    cy={by}
-                    r="2"
-                    fill="#fef08a"
-                    stroke="#78350f"
-                    strokeWidth="0.8"
-                  />
-                )
-              })}
-              {/* Inner Jewel Bezel */}
+              {/* Inner metallic jewel matching arrow/slice color */}
               <circle
                 cx="200"
                 cy="200"
-                r="30"
-                fill="url(#centerHubGrad)"
-                stroke="#fbbf24"
-                strokeWidth="2"
+                r="9"
+                fill={arrowGrad ? arrowGrad.from : '#1e293b'}
+                stroke="rgba(255, 255, 255, 0.7)"
+                strokeWidth="1"
               />
-              {/* Glass Specular Arc on Jewel */}
-              <path
-                d="M 174 190 A 26 26 0 0 1 226 190 A 24 24 0 0 0 174 190 Z"
+              {/* Specular Glint */}
+              <circle
+                cx="197"
+                cy="197"
+                r="2.5"
                 fill="#ffffff"
-                opacity="0.35"
+                opacity="0.9"
               />
-              <text
-                x="200"
-                y="207"
-                textAnchor="middle"
-                fill="#ffffff"
-                fontSize="22"
-                fontWeight="bold"
-                style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.8))' }}
-              >
-                🎡
-              </text>
             </g>
 
             {/* Stationary Top Pointer Needle (12 o'clock, pointing into the wheel) */}
             <g
               className="pointer-events-none"
               style={{
-                filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.6))',
+                filter: arrowGrad
+                  ? `drop-shadow(0 0 16px ${arrowGrad.from}) drop-shadow(0 0 28px ${arrowGrad.light}) drop-shadow(0 6px 12px rgba(0,0,0,0.8))`
+                  : 'drop-shadow(0 6px 12px rgba(0,0,0,0.6))',
                 animation: isSpinning ? 'needleWobbleFast 0.12s infinite ease-in-out' : 'none',
                 transformOrigin: '200px 16px',
+                transition: 'filter 0.35s ease',
               }}
             >
               <polygon
@@ -978,13 +988,13 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 strokeWidth="2.5"
                 strokeLinejoin="round"
               />
-              {/* Gold Spine Accent */}
+              {/* White/Silver Spine Accent */}
               <line
                 x1="200"
                 y1="16"
                 x2="200"
                 y2="46"
-                stroke="#fef08a"
+                stroke="#ffffff"
                 strokeWidth="1.5"
                 opacity="0.9"
               />
@@ -992,8 +1002,8 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 cx="200"
                 cy="16"
                 r="6.5"
-                fill="url(#pegGold)"
-                stroke="#78350f"
+                fill={arrowGrad ? arrowGrad.from : '#ef4444'}
+                stroke="#ffffff"
                 strokeWidth="2"
               />
               <circle
@@ -1001,7 +1011,7 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                 cy="14.5"
                 r="2"
                 fill="#ffffff"
-                opacity="0.9"
+                opacity="0.95"
               />
             </g>
           </svg>
@@ -1081,12 +1091,12 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
         {isTurnComplete && (
           <div className="mt-3 p-4 rounded-xl border border-emerald-300 bg-emerald-50 text-center space-y-2 shadow-sm text-emerald-950 w-full max-w-md">
             <div className="text-lg font-black text-emerald-700 flex items-center justify-center gap-1.5">
-              <span>✓</span> Elimination Confirmed
+              <span>✓</span> {turnCompleteTitle ?? 'Elimination Confirmed'}
             </div>
             <p className="text-xs text-slate-600 font-medium">
-              {isPassedTurn && activePassedQuestionIndex === 1
+              {turnCompleteDescription ?? (isPassedTurn && activePassedQuestionIndex === 1
                 ? `Elimination applied for Question 1. ${activeTeam?.name ?? 'Team'} must now answer Question 2 (Own Question)!`
-                : 'Member status has been updated. Click below to continue to the next turn.'}
+                : 'Member status has been updated. Click below to continue to the next turn.')}
             </p>
             <div className="flex items-center justify-center gap-2">
               {isPassedTurn && activePassedQuestionIndex === 1 && onProceedToSecondQuestion ? (
@@ -1112,15 +1122,18 @@ export const WheelSection: React.FC<WheelSectionProps> = ({
                   }}
                   className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-black text-xs rounded-lg shadow transition-all hover:scale-105 cursor-pointer"
                 >
-                  Start Next Turn →
+                  {completeTurnButtonLabel ?? 'Start Next Turn →'}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setFullScreen(false)}
+                onClick={() => {
+                  setFullScreen(false)
+                  if (onClose) onClose()
+                }}
                 className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-all cursor-pointer"
               >
-                Dashboard
+                {onClose ? 'Close' : 'Dashboard'}
               </button>
             </div>
           </div>

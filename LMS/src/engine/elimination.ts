@@ -74,14 +74,16 @@ export type ProtectionResult = ProtectionSuccess | ProtectionFailure
  * Checks if a member is functionally alive (active, revived, or protected).
  */
 export function isMemberAlive(member: Member): boolean {
-  return member.status !== MemberStatus.Eliminated
+  if (!member) return false
+  const status = (member.status || '').toLowerCase()
+  return status !== 'eliminated'
 }
 
 /**
  * Gets all surviving (non-eliminated) members of a team.
  */
 export function getSurvivingMembers(team: Team): Member[] {
-  return team.members.filter(isMemberAlive)
+  return (team.members || []).filter(isMemberAlive)
 }
 
 /**
@@ -95,13 +97,15 @@ export function getSurvivingMemberCount(team: Team): number {
  * Gets all eliminated members of a team.
  */
 export function getEliminatedMembers(team: Team): Member[] {
-  return team.members.filter((m) => m.status === MemberStatus.Eliminated)
+  return (team.members || []).filter((m) => !isMemberAlive(m))
 }
 
 /**
  * Checks if a team has at least one surviving member.
  */
 export function isTeamAlive(team: Team): boolean {
+  const status = (team.status || '').toLowerCase()
+  if (status === 'eliminated') return false
   return getSurvivingMemberCount(team) > 0
 }
 

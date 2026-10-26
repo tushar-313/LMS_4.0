@@ -22,6 +22,7 @@ import {
   QuestionDomain,
   QuestionDifficulty,
   TeamStatus,
+  MemberStatus,
 } from '../engine/types'
 import { isTeamAlive } from '../engine/elimination'
 import type {
@@ -438,6 +439,16 @@ export const OrganizerDashboard: React.FC = () => {
   }, [state, rosterSearch])
 
   const handleStartTurn = (teamId?: TeamId) => {
+    if (!state) return
+    if (teamId) {
+      const targetTeam = state.teams.find((t) => t.id === teamId)
+      if (!targetTeam || !isTeamAlive(targetTeam)) {
+        return
+      }
+    } else {
+      const aliveTeams = state.teams.filter((t) => isTeamAlive(t))
+      if (aliveTeams.length === 0) return
+    }
     setIsQuestionFullScreen(true)
     setIsWheelFullScreen(false)
     executeAction({
@@ -448,6 +459,12 @@ export const OrganizerDashboard: React.FC = () => {
   }
 
   const handleStartNextTurn = async () => {
+    const currentState = session.getState() ?? state
+    if (!currentState) return
+    const aliveTeams = currentState.teams.filter((t) => isTeamAlive(t))
+    if (aliveTeams.length === 0) {
+      return
+    }
     setIsQuestionFullScreen(true)
     setIsWheelFullScreen(false)
     try {
@@ -711,16 +728,12 @@ export const OrganizerDashboard: React.FC = () => {
     }
   }
 
-  const handleNoElimination = () => {
-    setIsQuestionFullScreen(false)
-    setIsWheelFullScreen(false)
-    if (typeof document !== 'undefined' && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {})
-    }
-    executeAction({
+  const handleNoElimination = async () => {
+    await executeAction({
       type: ActionType.NoElimination,
       timestamp: new Date().toISOString(),
     })
+    await handleStartNextTurn()
   }
 
   const handleSetGlobalFilters = async (domain: string, difficulty: string) => {
@@ -859,6 +872,9 @@ export const OrganizerDashboard: React.FC = () => {
               id: t.id,
               name: t.name,
               members: t.members.map((m) => m.name),
+              eliminatedMembers: t.members
+                .filter((m) => m.status === MemberStatus.Eliminated)
+                .map((m) => m.name),
             })),
           ),
         )
@@ -1216,15 +1232,6 @@ export const OrganizerDashboard: React.FC = () => {
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-300 transition-colors cursor-pointer"
                 >
                   ⚡ Reset Default Names
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStartGame}
-                  disabled={isSaving}
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all hover:scale-[1.02] active:scale-95 cursor-pointer flex items-center gap-2"
-                >
-                  <span>▶</span>
-                  <span>Start Round 1 (Live Survival Quiz)</span>
                 </button>
               </div>
             </div>

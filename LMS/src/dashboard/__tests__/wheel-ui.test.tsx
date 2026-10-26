@@ -176,5 +176,34 @@ describe('WheelSection Graphical Spinning Wheel UI', () => {
     })
     expect(screen.getByText(/wheel landed on — eliminated member:/i)).toBeDefined()
   })
+
+  it('clicking No Elimination button invokes onNoElimination without dropping to dashboard', async () => {
+    const onNoElimination = vi.fn().mockResolvedValue(true)
+    const onStartNextTurn = vi.fn()
+    const onToggleFullScreen = vi.fn()
+
+    render(
+      <WheelSection
+        state={sampleState}
+        activeTeam={activeTeam}
+        isFullScreen={true}
+        onConfirmElimination={vi.fn()}
+        onNoElimination={onNoElimination}
+        onStartNextTurn={onStartNextTurn}
+        onCompleteTurn={vi.fn()}
+        onToggleFullScreen={onToggleFullScreen}
+        defaultControlsExpanded={true}
+      />,
+    )
+
+    const noElimBtn = screen.getByRole('button', { name: /no elimination/i })
+    await act(async () => {
+      fireEvent.click(noElimBtn)
+    })
+
+    expect(onNoElimination).toHaveBeenCalledTimes(1)
+    // Fullscreen should NOT be disabled to drop to dashboard
+    expect(onToggleFullScreen).not.toHaveBeenCalledWith(false)
+  })
 })
 
