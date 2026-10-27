@@ -43,7 +43,7 @@ import {
   selectRandomQuestion,
   syncUsedQuestionsFromGameState,
 } from '../../questions/question-bank'
-import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Sample_Question_Bank.csv?raw'
 import { spinWheel } from '../../wheel/wheel-selection'
 import { checkQualification } from '../qualification'
 

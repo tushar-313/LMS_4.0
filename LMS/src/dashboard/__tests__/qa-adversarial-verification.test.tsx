@@ -30,7 +30,7 @@ import {
   getUnusedQuestions,
 } from '../../questions/question-bank'
 import { parseQuestionCSV } from '../../questions/csv-parser'
-import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Sample_Question_Bank.csv?raw'
 import { QuestionViewer } from '../QuestionViewer'
 import { GameSessionManager } from '../../persistence/session-manager'
 import { spinWheel } from '../../wheel/wheel-selection'

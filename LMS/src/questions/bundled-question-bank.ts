@@ -2,10 +2,10 @@
  * Bundled Question Bank
  *
  * Automatically loads and parses the default question bank CSV bundled with the application.
- * The CSV can be swapped with the final competition question bank without code changes to the dashboard.
+ * Bundles the public sample question bank for hosted reference and demonstrations.
  */
 
-import bundledCSV from '../../LMS_4.0_Final_Question_Bank.csv?raw'
+import bundledCSV from '../../LMS_4.0_Sample_Question_Bank.csv?raw'
 import { parseQuestionCSV } from './csv-parser'
 import {
   createQuestionBankState,

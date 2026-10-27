@@ -14,7 +14,7 @@ import {
 } from '../../questions/question-bank'
 import { spinWheel } from '../../wheel/wheel-selection'
 import { createInitialState } from '../../engine/state-factory'
-import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Sample_Question_Bank.csv?raw'
 
 describe('Dashboard End-to-End Workflow Integration', () => {
   it('runs complete turn flow: setup -> start -> auto-question -> timer -> answer check -> judgment -> wheel -> elimination', async () => {

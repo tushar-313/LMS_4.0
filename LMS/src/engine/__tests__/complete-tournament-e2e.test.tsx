@@ -55,7 +55,7 @@ import { createInitialState } from '../state-factory'
 import { applyAction } from '../game-engine'
 import { parseQuestionCSV } from '../../questions/csv-parser'
 import { loadQuestions } from '../../questions/question-bank'
-import testingQuestionBankCSV from '../../../LMS_4.0_Combined_Question_Bank.csv?raw'
+import testingQuestionBankCSV from '../../../LMS_4.0_Sample_Question_Bank.csv?raw'
 import { spinWheel } from '../../wheel/wheel-selection'
 import { checkQualification } from '../qualification'
 import { isTeamAlive } from '../elimination'
@@ -565,7 +565,7 @@ describe('Complete LMS 4.0 Tournament E2E (20 Teams -> 5 Finalists -> 10 Round 2
       // Pause timer
       const pauseBtn = screen.getByRole('button', { name: /pause/i })
       fireEvent.click(pauseBtn)
-      expect(screen.getByText(/PAUSED/i)).toBeInTheDocument()
+      expect(screen.getByText(/^PAUSED$/i)).toBeInTheDocument()
 
       // Resume timer
       const resumeTimerBtn = screen.getByRole('button', { name: /resume/i })

@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Official Competition Question Banks (Confidential Event Data)
+LMS_4.0_Final_Question_Bank.csv
+LMS_4.0_Combined_Question_Bank.csv
+LMS_4.0_Senior_SWE_60.csv
+LMS_4.0_Official_*.csv
+*Competition_Question_Bank*.csv
