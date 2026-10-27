@@ -73,7 +73,7 @@ flowchart LR
 | **Teams** | 20 |
 | **Team size** | 4 participants |
 | **Total participants** | 80 |
-| **Question timer** | 60 seconds by default |
+| **Question timer** | 30 seconds by default |
 | **Qualifiers** | 5 teams advance from Round 1 to the Tiles final |
 | **Power cards** | 22 physical cards, handled by organisers |
 | **Question format** | Four options per question, one correct answer |
@@ -90,7 +90,7 @@ mindmap
     Questions
       Random and never repeated
       4 options, 1 correct
-      60 second timer
+      30 second timer
     Wheel
       Picks an eligible participant
       Used when the rules require it
@@ -168,7 +168,7 @@ sequenceDiagram
 
     App->>App: Pick an unused question at random
     Org->>Team: Present the question
-    Org->>App: Start the timer (60 s default)
+    Org->>App: Start the timer (30 s default)
     Team-->>Org: Gives an answer
     Org->>App: Record the team's answer
     App->>App: Compare with the correct answer
@@ -205,7 +205,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    S["▶️ Organiser starts<br/>60 s timer"] --> R["⏱️ Countdown runs"]
+    S["▶️ Organiser starts<br/>30 s timer"] --> R["⏱️ Countdown runs"]
     R --> Q{"Answer recorded<br/>before zero?"}
     Q -- "Yes" --> V["Answer verified"]
     Q -- "No, time expires" --> N["🔔 Organiser is notified"]
