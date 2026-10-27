@@ -713,7 +713,7 @@ Export a backup first. Then use the app's reset option if available, or clear th
 
 ## 17. Organised By
 
-**Elevate, Technical Club of IIIT Nagpur**
+**Elevate Club of IIIT Nagpur**
 
 **Event:** Last Man Standing 4.0 &nbsp;·&nbsp; **Fest:** [TantraFiesta '26](https://www.tantrafiesta.in/)
 
